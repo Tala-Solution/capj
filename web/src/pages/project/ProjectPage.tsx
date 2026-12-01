@@ -7,6 +7,7 @@ import type { Board } from '../../types';
 import { Avatar, Loading, Progress, useToast } from '../../ui';
 import { fmtDate } from '../../util';
 import { BoardTab } from './Board';
+import { TicketPanel } from './TicketDialog';
 import { DecisionsTab, PilotageTab, RulesTab } from './Panels';
 import { SettingsTab } from './Settings';
 
@@ -28,6 +29,7 @@ export function ProjectPage({ id, tab, params }: { id: number; tab: ProjectTab; 
   const [present, setPresent] = useState<number[]>([]);
   const [version, setVersion] = useState(0);
   const [flash, setFlash] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | null>(null);
   const meRef = useRef<number | null>(null);
 
   const reload = useCallback(async (flashId?: number) => {
@@ -70,10 +72,12 @@ export function ProjectPage({ id, tab, params }: { id: number; tab: ProjectTab; 
   const s = board.summary;
   const can = { write: !board.read_only, admin: board.role === 'admin' };
   const props: TabProps = { board, reload, can, version };
+  const openTicket = tab === 'tableau' && openId ? board.tickets.find((t) => t.id === openId) : undefined;
 
   return (
     <Layout active="projets">
-      <div className="card">
+      {/* En-tête posé sur le fond lavande ; le contenu des onglets est sur une feuille blanche. */}
+      <div className="project-head-wrap">
         <div className="phead">
           <div>
             <h1 style={{ margin: 0 }}>{board.project.name}</h1>
@@ -93,16 +97,21 @@ export function ProjectPage({ id, tab, params }: { id: number; tab: ProjectTab; 
           </div>
         )}
       </div>
+      <div className="project-layout">
+      <section className="sheet">
       <nav className="tabs" aria-label="Sections du projet">
         {TABS.map(([k, label]) => (
           <Link key={k} href={`/projets/${id}/${k}`} className={k === tab ? 'active' : ''} aria-current={k === tab ? 'page' : undefined}>{label}</Link>
         ))}
       </nav>
-      {tab === 'tableau' && <BoardTab {...props} params={params} />}
+      {tab === 'tableau' && <BoardTab {...props} params={params} openId={openTicket ? openTicket.id : null} setOpenId={setOpenId} />}
       {tab === 'pilotage' && <PilotageTab {...props} />}
       {tab === 'decisions' && <DecisionsTab {...props} />}
       {tab === 'regles' && <RulesTab {...props} />}
       {tab === 'reglages' && <SettingsTab {...props} />}
+      </section>
+      {openTicket && <TicketPanel key={openTicket.id} ticket={openTicket} board={board} can={can} reload={reload} onClose={() => setOpenId(null)} />}
+      </div>
     </Layout>
   );
 }

@@ -55,11 +55,14 @@ const out = process.argv[3] || '/tmp';
   await a.waitForTimeout(400);
   // Ouvre une fiche ticket, assigne, enregistre.
   await a.locator('.tcard').nth(2).click();
-  await a.waitForSelector('dialog');
-  await a.selectOption('dialog select[name=size]', 'M');
-  await a.click('dialog button[type=submit]');
-  await a.waitForTimeout(300);
+  await a.waitForSelector('.ticket-panel');
+  await a.click('.ticket-panel .tailles >> text=M');
+  await a.click('.ticket-panel button[type=submit]');
+  await a.waitForSelector('text=Ticket enregistré.');
+  if ((await a.locator('.tcard.selected').count()) !== 1) throw new Error('carte sélectionnée absente');
   await a.screenshot({ path: `${out}/1-tableau.png`, fullPage: true });
+  await a.keyboard.press('Escape');
+  await a.waitForSelector('.ticket-panel', { state: 'detached' });
 
   // Second membre (temps réel) : invitation acceptée.
   await a.goto(base + '/equipe');

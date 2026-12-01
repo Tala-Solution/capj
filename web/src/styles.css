@@ -1,6 +1,7 @@
 /* CapJ – feuille de style unique. Thèmes clair / sombre / automatique via [data-theme]. */
-/* Charte TALA (reprise de tala-solution.com) : bleu nuit, blanc et gris dominent ;
-   le violet n'apparaît que par petites touches ; le dégradé de marque reste rare (barres, logo). */
+/* Charte TALA (reprise de tala-solution.com), design « A3 · Lavande » validé le 1er décembre 2026 :
+   fond lavande, zones de travail en feuilles blanches arrondies, bleu nuit pour le texte,
+   violet pour l'action et la sélection, dégradé de marque en touches (carte sélectionnée, fiche, avatars). */
 @font-face {
   font-family: "Plus Jakarta Sans";
   src: url("/fonts/plus-jakarta-sans-latin.woff2") format("woff2");
@@ -12,10 +13,12 @@
   --violet: #5B3FE0; --violet-survol: #4428B8;
   --lavande-1: #F2EFFF; --lavande-2: #E8E2FF; --lavande-bordure: #D4CAFF;
   --degrade: linear-gradient(90deg, #D9488F 0%, #7B66F6 50%, #4F5BE8 100%);
+  --degrade-diag: linear-gradient(135deg, #D9488F, #7B66F6, #4F5BE8);
+  --rayon-feuille: 22px;
   --rayon-carte: 18px; --rayon-champ: 12px; --rayon-pilule: 999px;
 
   /* Rôles utilisés par l'application (thème clair) */
-  --bg: #F6F9FC; --surface: #FFFFFF; --surface-2: #F6F9FC; --border: #E3E8EE; --field-border: #D5DBE5;
+  --bg: var(--lavande-1); --surface: #FFFFFF; --surface-2: #F6F9FC; --border: #E3E8EE; --field-border: #D5DBE5;
   --text: var(--bleu-nuit); --muted: var(--gris-texte); --accent: var(--violet); --accent-soft: var(--lavande-1); --accent-border: var(--lavande-bordure);
   --btn-bg: var(--violet); --btn-bg-hover: var(--violet-survol); --btn-text: #FFFFFF;
   --ok: #0B6B3A; --warn: #9A5B00; --warn-soft: #FFF4E0; --danger: #B42318; --danger-soft: #FEF3F2;
@@ -84,18 +87,19 @@ input[type=checkbox] { width: auto; }
 .banner-warn { background: var(--warn-soft); color: var(--text); border-left: 4px solid var(--warn); padding: 10px 14px; border-radius: var(--rayon-champ); }
 
 /* Mise en page */
-.topbar { display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; flex-wrap: wrap; }
+.topbar { display: flex; align-items: center; gap: 24px; padding: 14px 28px; background: var(--bg); position: sticky; top: 0; z-index: 10; flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1.15rem; letter-spacing: -0.02em; color: var(--text); text-decoration: none; }
 .brand img { width: 26px; height: 26px; }
 .nav { display: flex; gap: 4px; flex-wrap: wrap; }
 /* Navigation : liens simples, sans contour autour du menu */
 .nav { gap: 2px; }
-.nav a { padding: 6px 14px; border-radius: var(--rayon-pilule); text-decoration: none; color: var(--text); font-weight: 600; font-size: .9375rem; }
+.nav { gap: 18px; }
+.nav a { padding: 6px 0; text-decoration: none; color: var(--muted); font-weight: 600; font-size: .9375rem; }
 .nav a:hover { color: var(--accent); }
-.nav a.active { background: var(--accent-soft); color: var(--accent); }
+.nav a.active { color: var(--accent); }
 main { padding: 20px; max-width: 1400px; margin: 0 auto; }
 .narrow { max-width: 760px; margin: 0 auto; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
+.card { background: var(--surface); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); }
 .auth { max-width: 420px; margin: 6vh auto; }
 .auth .brand { justify-content: center; margin-bottom: 18px; font-size: 1.4rem; }
 .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
@@ -104,31 +108,35 @@ table.list th, table.list td { text-align: left; padding: 8px; border-bottom: 1p
 .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .75rem; font-weight: 600; background: var(--surface-2); color: var(--muted); }
 .pill.accent { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
-.avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; font-size: .72rem; font-weight: 700; flex: none; }
+.avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--degrade-diag); color: #FFFFFF; display: inline-flex; align-items: center; justify-content: center; font-size: .72rem; font-weight: 700; flex: none; }
 .avatar.online { box-shadow: 0 0 0 2px var(--ok); }
 .progress { height: 8px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
 .progress > span { display: block; height: 100%; background: var(--degrade); border-radius: inherit; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 14px 0; overflow-x: auto; }
-.tabs a { padding: 8px 14px; text-decoration: none; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; white-space: nowrap; }
-.tabs a.active { color: var(--accent); border-color: var(--accent); }
+.tabs { display: flex; gap: 28px; border-bottom: 1px solid var(--border); margin: 20px 0 16px; overflow-x: auto; }
+.tabs a { padding: 8px 0 10px; text-decoration: none; color: var(--muted); font-weight: 600; border-bottom: 3px solid transparent; white-space: nowrap; }
+.tabs a.active { color: var(--accent); border-color: #7B66F6; }
 
 /* En-tête de projet */
 .phead { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
-.countdown { font-size: 2.2rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+.countdown { font-size: 2.2rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1; color: var(--accent); }
 .kpi { display: flex; flex-direction: column; }
 .kpi b { font-size: 1.15rem; }
 
 /* Tableau Kanban */
 .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .filters select, .filters input { width: auto; min-width: 140px; }
-.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); gap: 12px; overflow-x: auto; padding-bottom: 8px; align-items: start; }
-.col { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; min-height: 120px; }
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(200px, 1fr); gap: 16px; overflow-x: auto; padding-bottom: 8px; align-items: start; }
+.col { border-radius: var(--rayon-champ); padding: 4px; min-height: 120px; }
 .col.over { outline: 2px dashed var(--accent); }
-.col-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-weight: 700; }
-.col-head .count { font-weight: 600; color: var(--muted); font-size: .85rem; }
-.col-head .count.alert { color: var(--warn); }
-.tcard { background: var(--surface); border: 1px solid var(--border); border-radius: var(--rayon-champ); padding: 10px 12px; margin-bottom: 8px; cursor: grab; box-shadow: 0 1px 2px rgba(10, 37, 64, .05); transition: border-color .2s, box-shadow .2s; }
-.tcard:hover { border-color: var(--accent-border); box-shadow: var(--shadow); }
+.col-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-weight: 700; font-size: .875rem; }
+/* Compteur de colonne : petite pastille violette (orange si la limite est dépassée) */
+.col-head .count { min-width: 22px; height: 22px; padding: 0 7px; border-radius: var(--rayon-pilule); background: var(--accent-soft); color: var(--accent); font-size: .75rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.col-head .count.alert { background: var(--warn-soft); color: var(--warn); }
+.tcard { background: var(--surface-2); border: 1px solid transparent; border-radius: var(--rayon-champ); padding: 13px 15px; margin-bottom: 6px; cursor: grab; transition: background-color .2s, box-shadow .2s; }
+.tcard:hover { background: var(--surface); box-shadow: var(--shadow); }
+/* Ticket ouvert dans la fiche : contour en dégradé de marque */
+.tcard.selected { background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--degrade-diag) border-box; box-shadow: 0 8px 24px rgba(91, 63, 224, .12); }
+.tcard.done .t { text-decoration: line-through; color: var(--muted); font-weight: 500; }
 .tcard:focus-visible { outline: 3px solid var(--accent); }
 .tcard.dragging { opacity: .4; }
 .tcard .t { font-weight: 600; word-break: break-word; }
@@ -139,7 +147,36 @@ table.list th, table.list td { text-align: left; padding: 8px; border-bottom: 1p
 details.folded { margin-top: 14px; }
 details.folded > summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
 .folded-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-top: 8px; }
-.quickadd textarea { min-height: 44px; }
+.quickadd textarea { min-height: 44px; border: 0; background: transparent; padding: 10px 0; }
+.quickadd textarea:focus { box-shadow: none; }
+
+/* Page projet : en-tête sur le fond lavande, tableau et fiche en feuilles blanches */
+.project-head-wrap { padding: 4px 8px 22px; }
+.project-head-wrap .phead { gap: 36px; align-items: flex-end; }
+.project-head-wrap h1 { font-size: 2rem; letter-spacing: -0.03em; }
+.project-head-wrap .banner-warn { margin-top: 14px; }
+.project-layout { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.sheet { background: var(--surface); border-radius: var(--rayon-feuille); padding: 8px 32px 32px; flex: 999 1 640px; min-width: 0; }
+
+/* Fiche ticket : panneau latéral */
+.ticket-panel { flex: 1 1 360px; max-width: 440px; background: var(--surface); border-radius: var(--rayon-feuille); overflow: hidden; padding: 0 28px 28px; display: flex; flex-direction: column; gap: 22px; position: sticky; top: 80px; max-height: calc(100vh - 96px); overflow-y: auto; }
+.ticket-panel .liseret { height: 4px; margin: 0 -28px; background: var(--degrade-diag); flex: none; }
+.ticket-panel .titre-fiche { resize: none; field-sizing: content; min-height: 0; border: 0; padding: 0; font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; color: var(--text); background: transparent; }
+.ticket-panel .titre-fiche:focus { box-shadow: none; outline: 2px solid var(--accent-border); outline-offset: 4px; border-radius: 4px; }
+.proprietes { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 10px 12px; background: var(--accent-soft); border-radius: 16px; padding: 16px 18px; margin: 0; }
+.proprietes label { margin: 0; font-weight: 500; color: var(--muted); font-size: .875rem; }
+.proprietes select { border: 0; background-color: transparent; padding: 6px 4px; font-weight: 600; }
+.proprietes select:focus { background-color: var(--surface); }
+.tailles { display: flex; gap: 6px; }
+.tailles label { cursor: pointer; margin: 0; }
+.tailles input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.tailles span { display: inline-block; min-width: 34px; text-align: center; padding: 3px 10px; border-radius: var(--rayon-pilule); color: var(--muted); font-weight: 600; font-size: .875rem; }
+.tailles input:checked + span { background: var(--accent); color: #FFFFFF; }
+.tailles input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.ticket-panel textarea.notes { border: 0; background: var(--surface-2); }
+.ticket-panel .actions { display: flex; align-items: center; justify-content: space-between; }
+button.lien-danger { border: 0; background: transparent; color: var(--danger); padding: 10px 4px; }
+button.lien-danger:hover { color: var(--danger); text-decoration: underline; }
 
 /* Fenêtre modale */
 dialog { border: 1px solid var(--border); border-radius: var(--rayon-carte); background: var(--surface); color: var(--text); padding: 0; width: min(680px, 96vw); max-height: 92vh; }
@@ -172,6 +209,9 @@ dialog .dbody { padding: 18px; overflow: auto; max-height: calc(92vh - 60px); }
   main { padding: 12px; }
   .two { grid-template-columns: 1fr; }
   .board { grid-auto-columns: 82vw; }
+  .sheet { padding: 4px 16px 20px; }
+  .topbar { position: static; padding: 12px 16px; gap: 12px; }
+  .ticket-panel { position: static; max-height: none; max-width: none; }
   .countdown { font-size: 1.6rem; }
   .topbar { padding: 8px 12px; }
 }

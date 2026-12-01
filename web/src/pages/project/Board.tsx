@@ -4,19 +4,18 @@ import { api } from '../../api';
 import type { Column, Filters, Ticket } from '../../types';
 import { Avatar, Button, Form, useToast, val } from '../../ui';
 import type { TabProps } from './ProjectPage';
-import { TicketDialog } from './TicketDialog';
 
 const EMPTY: Filters = { assignee: '', domain: '', type: '', text: '' };
 const byPosition = (a: Ticket, b: Ticket) => a.position - b.position;
 
-export function BoardTab({ board, reload, can, params }: TabProps & { params: URLSearchParams }) {
+// La fiche ouverte est gérée par la page projet (panneau latéral à côté du tableau).
+export function BoardTab({ board, reload, can, params, openId, setOpenId }: TabProps & { params: URLSearchParams; openId: number | null; setOpenId: (id: number | null) => void }) {
   const { toast, showError } = useToast();
   const [filters, setFilters] = useState<Filters>(() => {
     const f: Filters = { ...EMPTY, ...(board.filters || {}) };
     if (params.get('mes') === '1') f.assignee = String(board.me); // parcours P2 : « Mes tickets »
     return f;
   });
-  const [openId, setOpenId] = useState<number | null>(null);
   const focusAfterReload = useRef<number | null>(null);
 
   // Filtres mémorisés par utilisateur et par projet (enregistrés après une courte pause de saisie).
@@ -117,7 +116,7 @@ export function BoardTab({ board, reload, can, params }: TabProps & { params: UR
       if (e.key === 'ArrowDown' && ti < colTickets.length - 1) { e.preventDefault(); void moveTicket(t, col.id, ti + 1, true); }
     };
     return (
-      <div key={t.id} className="tcard" tabIndex={0} data-ticket={t.id} role="button" draggable={can.write}
+      <div key={t.id} className={`tcard${t.id === openId ? ' selected' : ''}${col.is_done ? ' done' : ''}`} tabIndex={0} aria-pressed={t.id === openId} data-ticket={t.id} role="button" draggable={can.write}
         aria-label={`${t.title}. ${memberName(t.assignee_id)}. Colonne ${col.name}.`}
         onClick={(e) => { if (!(e.target as HTMLElement).closest('button')) setOpenId(t.id); }}
         onKeyDown={onKeyDown}
@@ -145,7 +144,6 @@ export function BoardTab({ board, reload, can, params }: TabProps & { params: UR
       {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
     </select>
   );
-  const openTicket = openId ? board.tickets.find((t) => t.id === openId) : undefined;
 
   return (
     <div>
@@ -166,7 +164,6 @@ export function BoardTab({ board, reload, can, params }: TabProps & { params: UR
           <div className="folded-board">{folded.map(columnEl)}</div>
         </details>
       )}
-      {openTicket && <TicketDialog key={openTicket.id} ticket={openTicket} board={board} can={can} reload={reload} onClose={() => setOpenId(null)} />}
     </div>
   );
 }
