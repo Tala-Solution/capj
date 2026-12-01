@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json",
     "db:setup": "powershell -ExecutionPolicy Bypass -File scripts/setup-db.ps1",
     "db:migrate": "node --env-file-if-exists=.env scripts/migrate.ts",
+    "tickets:import": "node --env-file-if-exists=.env scripts/import-tickets.ts",
     "test": "node --env-file-if-exists=.env --test --test-concurrency=1 test/api.test.ts"
   },
   "dependencies": {
