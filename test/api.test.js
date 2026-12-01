@@ -1,0 +1,291 @@
+// Tests d'acceptation (section 12 du cahier des charges) : parcours P1 à P4, droits, isolation, temps réel.
+// Lancement : npm test (utilise DATABASE_URL_TEST du fichier .env)
+'use strict';
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { createApp } = require('../server/app');
+
+let app, base;
+before(async () => {
+  // Base de test dédiée, vidée à chaque lancement (jamais la base de travail).
+  const url = process.env.DATABASE_URL_TEST;
+  if (!url) throw new Error('DATABASE_URL_TEST manquant dans .env');
+  app = createApp({ databaseUrl: url, dev: true, quiet: true });
+  await app.db.reset();
+  await new Promise((r) => app.server.listen(0, r));
+  base = `http://localhost:${app.server.address().port}`;
+});
+after(() => new Promise((r) => app.server.close(r)));
+
+// Client HTTP avec son propre cookie de session.
+function client() {
+  let cookie = '';
+  const call = async (method, path, body, headers = {}) => {
+    const res = await fetch(base + path, { method, redirect: 'manual', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'capj', cookie, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const sc = res.headers.get('set-cookie');
+    if (sc) cookie = sc.split(';')[0];
+    const text = await res.text();
+    let data; try { data = JSON.parse(text); } catch { data = text; }
+    return { status: res.status, data, headers: res.headers };
+  };
+  return { call, get cookie() { return cookie; } };
+}
+const lastMail = async (to) => (await client().call('GET', '/api/dev/mails')).data.mails.find((m) => m.to_email === to);
+const tokenIn = (body, key) => new URL(body.match(/https?:\/\/\S+/)[0]).searchParams.get(key);
+
+async function signupVerified(name, email) {
+  const c = client();
+  assert.equal((await c.call('POST', '/api/auth/signup', { name, email, password: 'motdepasse1' })).status, 200);
+  const t = tokenIn((await lastMail(email)).body, 'token');
+  assert.equal((await c.call('GET', `/api/auth/verify?token=${t}`)).status, 302);
+  return c;
+}
+async function invite(admin, email, role, name) {
+  assert.equal((await admin.call('POST', '/api/org/invitations', { email, role })).status, 200);
+  const t = tokenIn((await lastMail(email)).body, 'token');
+  const c = client();
+  await c.call('POST', '/api/auth/signup', { name, email, password: 'motdepasse1' });
+  const r = await c.call('POST', `/api/invitations/${t}/accept`);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  return c;
+}
+
+// ---------- Contexte partagé ----------
+let admin, collab, collab2, projectId, columns;
+
+test('P1 – premier projet : inscription, organisation, projet, saisie rapide, invitation', async () => {
+  const c = client();
+  const s = await c.call('POST', '/api/auth/signup', { name: 'Zahir', email: 'zahir@tala.fr', password: 'motdepasse1' });
+  assert.equal(s.status, 200);
+  assert.equal((await c.call('POST', '/api/orgs', { name: 'TALA' })).status, 200);
+  // E-mail non vérifié : pas de projet.
+  const blocked = await c.call('POST', '/api/projects', { name: 'X', target_date: '2027-04-12' });
+  assert.equal(blocked.status, 403);
+  await c.call('GET', `/api/auth/verify?token=${tokenIn((await lastMail('zahir@tala.fr')).body, 'token')}`);
+  const me = await c.call('GET', '/api/me');
+  assert.equal(me.data.org.role, 'admin'); // RG-01
+  const p = await c.call('POST', '/api/projects', { name: 'Lancement', start_date: '2026-12-01', target_date: '2027-04-12', template: 'logiciel' });
+  assert.equal(p.status, 200);
+  projectId = p.data.id;
+  const board = await c.call('GET', `/api/projects/${projectId}`);
+  assert.equal(board.data.tickets.length, 0, 'un modèle ne crée aucun ticket');
+  assert.deepEqual(board.data.columns.map((x) => x.name), ['À faire', 'En cours', 'À tester', 'Fait', 'Plus tard', 'Parking']);
+  columns = Object.fromEntries(board.data.columns.map((x) => [x.name, x.id]));
+  const titles = Array.from({ length: 10 }, (_, i) => `Ticket ${i + 1}`);
+  const q = await c.call('POST', `/api/projects/${projectId}/tickets`, { titles });
+  assert.equal(q.data.ids.length, 10);
+  admin = c;
+  collab = await invite(admin, 'souad@tala.fr', 'collaborateur', 'Souad');
+  collab2 = await invite(admin, 'leo@tala.fr', 'collaborateur', 'Léo');
+});
+
+test('P2 – rejoindre une équipe : le collaborateur voit le projet et garde ses filtres', async () => {
+  const r = await collab.call('GET', `/api/projects/${projectId}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.role, 'collaborateur');
+  await collab.call('PUT', `/api/projects/${projectId}/filters`, { assignee: String(r.data.me) });
+  const again = await collab.call('GET', `/api/projects/${projectId}`);
+  assert.equal(again.data.filters.assignee, String(r.data.me));
+});
+
+test('P3 – une journée : À faire → En cours → À tester → Fait, date « Fait », historique, décision', async () => {
+  const board = (await collab.call('GET', `/api/projects/${projectId}`)).data;
+  const t = board.tickets[0];
+  const me = board.me;
+  await collab.call('PATCH', `/api/tickets/${t.id}`, { assignee_id: me, column_id: columns['En cours'] });
+  await collab.call('PATCH', `/api/tickets/${t.id}`, { column_id: columns['À tester'] });
+  const done = await admin.call('PATCH', `/api/tickets/${t.id}`, { column_id: columns['Fait'] });
+  assert.ok(done.data.ticket.done_at, 'date de passage en Fait enregistrée');
+  const back = await admin.call('PATCH', `/api/tickets/${t.id}`, { column_id: columns['À tester'] });
+  assert.equal(back.data.ticket.done_at, null, 'date effacée si le ticket revient en arrière');
+  await admin.call('PATCH', `/api/tickets/${t.id}`, { column_id: columns['Fait'] });
+  const hist = await admin.call('GET', `/api/tickets/${t.id}/history`);
+  assert.ok(hist.data.entries.some((e) => e.field === 'colonne' && e.new_value === 'Fait' && e.user_name === 'Zahir'));
+  assert.ok(hist.data.entries.some((e) => e.field === 'responsable' && e.new_value === 'Souad'));
+  const dec = await collab.call('POST', `/api/projects/${projectId}/decisions`, { text: 'Paiement en 3 fois en V2', reason: 'Pas indispensable au lancement', decider_id: me });
+  assert.equal(dec.status, 200);
+  const list = await admin.call('GET', `/api/projects/${projectId}/decisions?q=V2`);
+  assert.equal(list.data.decisions.length, 1);
+  const summary = (await admin.call('GET', `/api/projects/${projectId}`)).data.summary;
+  assert.equal(summary.done, 1); assert.equal(summary.total, 10);
+});
+
+test('Limite « en cours » : alerte, jamais blocage', async () => {
+  const board = (await collab2.call('GET', `/api/projects/${projectId}`)).data;
+  const mine = board.tickets.filter((t) => !t.done_at).slice(1, 4);
+  let last;
+  for (const t of mine) last = await collab2.call('PATCH', `/api/tickets/${t.id}`, { assignee_id: board.me, column_id: columns['En cours'] });
+  assert.equal(last.status, 200, 'pas de blocage');
+  assert.ok(last.data.warnings.some((w) => w.includes('limite 2')), 'alerte au 3e ticket en cours');
+});
+
+test('Critère : un collaborateur ne supprime ni projet, ni n\'invite, ni ne retire un membre (API directe)', async () => {
+  assert.equal((await collab.call('DELETE', `/api/projects/${projectId}`, { confirm_name: 'Lancement' })).status, 403);
+  assert.equal((await collab.call('POST', '/api/org/invitations', { email: 'x@y.fr', role: 'collaborateur' })).status, 403);
+  const members = (await admin.call('GET', '/api/org')).data.members;
+  const leo = members.find((m) => m.email === 'leo@tala.fr');
+  assert.equal((await collab.call('DELETE', `/api/org/members/${leo.id}`)).status, 403);
+  assert.equal((await collab.call('PATCH', `/api/org/members/${leo.id}`, { role: 'admin' })).status, 403);
+  assert.equal((await collab.call('POST', '/api/org/billing/subscribe', { plan: 'equipe', card: '4242424242424242' })).status, 403);
+  const org = await collab.call('GET', '/api/org');
+  assert.equal(org.data.invitations.length, 0, 'les invitations ne sont pas exposées au collaborateur');
+});
+
+test('Critère : un collaborateur ne supprime que ses propres tickets ; annulation possible', async () => {
+  const mine = await collab.call('POST', `/api/projects/${projectId}/tickets`, { title: 'Ticket de Souad' });
+  const adminTicket = (await admin.call('GET', `/api/projects/${projectId}`)).data.tickets.find((t) => t.title === 'Ticket 5');
+  assert.equal((await collab.call('DELETE', `/api/tickets/${adminTicket.id}`)).status, 403);
+  assert.equal((await collab.call('DELETE', `/api/tickets/${mine.data.ids[0]}`)).status, 200);
+  assert.equal((await collab.call('POST', `/api/tickets/${mine.data.ids[0]}/restore`)).status, 200);
+  assert.equal((await admin.call('DELETE', `/api/tickets/${mine.data.ids[0]}`)).status, 200, "l'admin supprime tous les tickets");
+});
+
+test('Critère : une organisation ne voit jamais les données d\'une autre', async () => {
+  const other = await signupVerified('Intrus', 'intrus@autre.fr');
+  await other.call('POST', '/api/orgs', { name: 'Autre' });
+  const board = (await admin.call('GET', `/api/projects/${projectId}`)).data;
+  const t = board.tickets[0];
+  const d = (await admin.call('GET', `/api/projects/${projectId}/decisions`)).data.decisions[0];
+  const col = board.columns[0];
+  const checks = [
+    ['GET', `/api/projects/${projectId}`], ['PATCH', `/api/projects/${projectId}`, { name: 'pirate' }], ['DELETE', `/api/projects/${projectId}`, { confirm_name: 'Lancement' }],
+    ['POST', `/api/projects/${projectId}/duplicate`], ['GET', `/api/projects/${projectId}/decisions`], ['POST', `/api/projects/${projectId}/decisions`, { text: 'x' }],
+    ['POST', `/api/projects/${projectId}/tickets`, { title: 'x' }], ['PATCH', `/api/tickets/${t.id}`, { title: 'pirate' }], ['DELETE', `/api/tickets/${t.id}`],
+    ['GET', `/api/tickets/${t.id}/history`], ['POST', `/api/tickets/${t.id}/restore`], ['DELETE', `/api/decisions/${d.id}`],
+    ['PATCH', `/api/columns/${col.id}`, { name: 'x' }], ['DELETE', `/api/columns/${col.id}`], ['POST', `/api/projects/${projectId}/columns`, { name: 'x' }],
+    ['PUT', `/api/projects/${projectId}/columns/order`, { ids: [] }], ['POST', `/api/projects/${projectId}/domains`, { name: 'x' }],
+    ['PATCH', `/api/domains/${board.domains[0].id}`, { name: 'x' }], ['DELETE', `/api/types/${board.types[0].id}`],
+    ['PUT', `/api/projects/${projectId}/filters`, {}], ['GET', `/api/projects/${projectId}/events`], ['POST', `/api/trash/${projectId}/restore`],
+  ];
+  for (const [m, p, b] of checks) {
+    const r = await other.call(m, p, b);
+    assert.ok([403, 404].includes(r.status), `${m} ${p} → ${r.status}`);
+  }
+  const list = await other.call('GET', '/api/projects');
+  assert.equal(list.data.projects.length, 0);
+  // Impossible de s'assigner un ticket ou un décideur d'une autre organisation.
+  const intrusId = (await other.call('GET', '/api/me')).data.user.id;
+  assert.equal((await admin.call('PATCH', `/api/tickets/${t.id}`, { assignee_id: intrusId })).status, 400);
+  const fresh = (await admin.call('GET', `/api/projects/${projectId}`)).data;
+  assert.equal(fresh.project.name, 'Lancement');
+});
+
+test('Critère : le dernier admin ne peut être ni retiré ni rétrogradé (RG-02)', async () => {
+  const me = (await admin.call('GET', '/api/me')).data.user.id;
+  assert.equal((await admin.call('PATCH', `/api/org/members/${me}`, { role: 'collaborateur' })).status, 409);
+  assert.equal((await admin.call('DELETE', `/api/org/members/${me}`)).status, 409);
+});
+
+test('P4 – gérer l\'équipe : changer un rôle, retirer un membre (tickets « Non assigné », RG-03/RG-04)', async () => {
+  const org = (await admin.call('GET', '/api/org')).data;
+  const leo = org.members.find((m) => m.email === 'leo@tala.fr');
+  const leoTicket = await collab2.call('POST', `/api/projects/${projectId}/tickets`, { title: 'Créé par Léo', assignee_id: leo.id });
+  assert.equal((await admin.call('PATCH', `/api/org/members/${leo.id}`, { role: 'admin' })).status, 200);
+  assert.equal((await admin.call('PATCH', `/api/org/members/${leo.id}`, { role: 'collaborateur' })).status, 200);
+  assert.equal((await admin.call('DELETE', `/api/org/members/${leo.id}`)).status, 200);
+  const board = (await admin.call('GET', `/api/projects/${projectId}`)).data;
+  assert.equal(board.tickets.filter((t) => t.assignee_id === leo.id).length, 0, 'tickets passés « Non assigné »');
+  const t = board.tickets.find((x) => x.id === leoTicket.data.ids[0]);
+  assert.equal(t.author_id, leo.id, 'auteur d\'origine conservé');
+  const hist = (await admin.call('GET', `/api/tickets/${t.id}/history`)).data;
+  assert.equal(hist.author, 'Léo');
+  assert.equal((await collab.call('DELETE', `/api/tickets/${t.id}`)).status, 403, 'RG-04 : seul un admin peut le supprimer');
+  assert.equal((await collab2.call('GET', `/api/projects/${projectId}`)).status, 404, 'Léo n\'a plus accès');
+});
+
+test('Temps réel : un déplacement apparaît chez un autre membre en moins de 2 secondes', async () => {
+  const board = (await admin.call('GET', `/api/projects/${projectId}`)).data;
+  const t = board.tickets.find((x) => x.column_id === columns['À faire']);
+  const received = new Promise((resolve, reject) => {
+    const req = http.get(`${base}/api/projects/${projectId}/events`, { headers: { cookie: collab.cookie } }, (res) => {
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { if (chunk.includes('"changed"')) { resolve(Date.now()); req.destroy(); } });
+    });
+    req.on('error', () => {});
+    setTimeout(() => reject(new Error('aucun événement reçu')), 3000);
+  });
+  await new Promise((r) => setTimeout(r, 100));
+  const start = Date.now();
+  await admin.call('PATCH', `/api/tickets/${t.id}`, { column_id: columns['En cours'] });
+  const at = await received;
+  assert.ok(at - start < 2000, `${at - start} ms`);
+});
+
+test('Projets : limite de l\'offre d\'essai, archivage, duplication sans tickets, corbeille', async () => {
+  const second = await admin.call('POST', '/api/projects', { name: 'Deuxième', target_date: '2027-06-01' });
+  assert.equal(second.status, 402, 'essai = 1 projet actif');
+  assert.equal(second.data.code, 'PLAN_LIMIT');
+  const sub = await admin.call('POST', '/api/org/billing/subscribe', { plan: 'demarrage', cycle: 'annuel', card: '4242 4242 4242 4242' });
+  assert.equal(sub.status, 200);
+  const billing = (await admin.call('GET', '/api/org/billing')).data;
+  assert.equal(billing.invoices[0].amount_ht, 190, '2 mois offerts en annuel');
+  const inv = await admin.call('GET', `/api/org/invoices/${billing.invoices[0].id}`);
+  assert.ok(String(inv.data).includes('Facture'));
+  const dup = await collab.call('POST', `/api/projects/${projectId}/duplicate`, { name: 'Copie' });
+  assert.equal(dup.status, 200);
+  const copy = (await collab.call('GET', `/api/projects/${dup.data.id}`)).data;
+  assert.equal(copy.tickets.length, 0); assert.equal(copy.columns.length, 6); assert.ok(copy.domains.length > 0);
+  assert.equal((await collab.call('PATCH', `/api/projects/${dup.data.id}`, { archived: true })).status, 200, 'archiver : collaborateur autorisé');
+  assert.equal((await collab.call('POST', `/api/projects/${dup.data.id}/tickets`, { title: 'x' })).status, 409, 'projet archivé en lecture seule');
+  assert.equal((await admin.call('DELETE', `/api/projects/${dup.data.id}`, { confirm_name: 'mauvais nom' })).status, 400);
+  assert.equal((await admin.call('DELETE', `/api/projects/${dup.data.id}`, { confirm_name: 'Copie' })).status, 200);
+  const trash = (await admin.call('GET', '/api/trash')).data.projects;
+  assert.equal(trash.length, 1);
+  assert.equal((await admin.call('POST', `/api/trash/${dup.data.id}/restore`)).status, 200);
+  assert.equal((await admin.call('POST', '/api/org/billing/subscribe', { plan: 'equipe', card: '4000000000000002' })).status, 402, 'carte refusée');
+});
+
+test('Fin d\'essai : lecture seule avec carte de test', async () => {
+  const c = await signupVerified('Marie', 'marie@asso.fr');
+  await c.call('POST', '/api/orgs', { name: 'Asso' });
+  const p = await c.call('POST', '/api/projects', { name: 'Fête', target_date: '2027-06-21', template: 'evenement' });
+  await c.call('POST', '/api/dev/expire-trial');
+  assert.equal((await c.call('POST', `/api/projects/${p.data.id}/tickets`, { title: 'x' })).status, 402);
+  assert.equal((await c.call('GET', `/api/projects/${p.data.id}`)).status, 200, 'lecture toujours possible');
+  assert.equal((await c.call('GET', '/api/me')).data.org.read_only, true);
+  assert.equal((await c.call('POST', '/api/org/billing/subscribe', { plan: 'demarrage', card: '4242424242424242' })).status, 200);
+  assert.equal((await c.call('POST', `/api/projects/${p.data.id}/tickets`, { title: 'x' })).status, 200);
+});
+
+test('Limite de membres de l\'offre : invitation bloquée avec message', async () => {
+  const c = await signupVerified('Paul', 'paul@agence.fr');
+  await c.call('POST', '/api/orgs', { name: 'Agence' });
+  for (let i = 1; i <= 4; i++) assert.equal((await c.call('POST', '/api/org/invitations', { email: `m${i}@agence.fr`, role: 'collaborateur' })).status, 200);
+  const r = await c.call('POST', '/api/org/invitations', { email: 'm5@agence.fr', role: 'collaborateur' });
+  assert.equal(r.status, 402); assert.match(r.data.error, /5 membres/);
+});
+
+test('Sécurité : mot de passe oublié (usage unique), limitation des tentatives, CSRF', async () => {
+  const c = client();
+  await c.call('POST', '/api/auth/forgot', { email: 'souad@tala.fr' });
+  const t = tokenIn((await lastMail('souad@tala.fr')).body, 'token');
+  assert.equal((await c.call('POST', '/api/auth/reset', { token: t, password: 'nouveau-mdp' })).status, 200);
+  assert.equal((await c.call('POST', '/api/auth/reset', { token: t, password: 'encore-un' })).status, 400, 'lien à usage unique');
+  assert.equal((await c.call('POST', '/api/auth/login', { email: 'souad@tala.fr', password: 'nouveau-mdp' })).status, 200);
+  const bad = client();
+  for (let i = 0; i < 5; i++) assert.equal((await bad.call('POST', '/api/auth/login', { email: 'zahir@tala.fr', password: 'faux' })).status, 401);
+  assert.equal((await bad.call('POST', '/api/auth/login', { email: 'zahir@tala.fr', password: 'motdepasse1' })).status, 429, 'bloqué 15 minutes');
+  const csrf = await admin.call('POST', `/api/projects/${projectId}/tickets`, { title: 'x' }, { 'X-Requested-With': '' });
+  assert.equal(csrf.status, 403);
+});
+
+test('Jours ouvrés : week-ends et jours fériés français exclus', () => {
+  const D = require('../server/domain');
+  const p = { workdays: '1,2,3,4,5', exclude_holidays: 1 };
+  assert.equal(D.isWorkday('2026-12-25', p), false); // Noël
+  assert.equal(D.isWorkday('2027-03-29', p), false); // lundi de Pâques 2027
+  assert.equal(D.isWorkday('2027-05-06', p), false); // Ascension 2027
+  assert.equal(D.isWorkday('2026-12-26', p), false); // samedi
+  assert.equal(D.isWorkday('2026-12-28', p), true);
+  assert.equal(D.workdaysBetween('2026-12-21', '2026-12-27', p).length, 4);
+});
+
+test('Courbe : alerte si le réel dépasse l\'idéal 2 jours ouvrés de suite', () => {
+  const D = require('../server/domain');
+  const p = { start_date: '2026-11-30', target_date: '2026-12-11', workdays: '1,2,3,4,5', exclude_holidays: 1 };
+  const tickets = Array.from({ length: 10 }, () => ({ created_at: '2026-11-30 08:00:00', done_at: null, in_scope: 1 }));
+  assert.equal(D.burndown(p, tickets, '2026-12-03').alert, true);
+  const good = tickets.map((t, i) => ({ ...t, done_at: i < 5 ? '2026-11-30T10:00:00Z' : null }));
+  assert.equal(D.burndown(p, good, '2026-12-03').alert, false);
+});

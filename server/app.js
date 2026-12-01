@@ -1,0 +1,1008 @@
+// CapJ – serveur de l'application (API REST + temps réel SSE + fichiers statiques).
+// Toutes les règles de droits sont vérifiées ici, côté serveur (RG-05).
+'use strict';
+const http = require('node:http');
+const crypto = require('node:crypto');
+const path = require('node:path');
+const { openDb } = require('./db');
+const D = require('./domain');
+const { fail, HttpError, Router, readJson, parseCookies, sendJson, serveStatic, SECURITY_HEADERS } = require('./http');
+
+const DAY = 86400000;
+const SESSION_IDLE_MS = 30 * DAY;         // session expirée après 30 jours d'inactivité
+const LOGIN_MAX_FAILURES = 5;             // 5 échecs …
+const LOGIN_LOCK_MS = 15 * 60 * 1000;     // … = 15 minutes d'attente
+const RESET_TTL_MS = 60 * 60 * 1000;      // lien « mot de passe oublié » : 1 heure
+const INVITE_TTL_MS = 7 * DAY;            // invitation : 7 jours
+const UNDO_GRACE_MS = 60 * 1000;          // restauration après suppression (l'interface propose 5 s)
+const TRASH_MS = 30 * DAY;                // corbeille des projets
+
+function createApp(opts = {}) {
+  const dev = opts.dev ?? process.env.NODE_ENV !== 'production';
+  const baseUrl = opts.baseUrl || process.env.APP_URL || 'http://localhost:3000';
+  const now = opts.now || (() => Date.now());
+  const db = openDb(opts.databaseUrl || process.env.DATABASE_URL);
+  const publicDir = path.join(__dirname, '..', 'public');
+  const router = new Router();
+
+  // ---------- Accès base (PostgreSQL, voir server/db.js) ----------
+  const { one, all, run, tx } = db;
+  const token = (n = 32) => crypto.randomBytes(n).toString('base64url');
+
+  // ---------- Mots de passe (scrypt, sel aléatoire, comparaison à temps constant) ----------
+  function hashPassword(pw) {
+    const salt = crypto.randomBytes(16);
+    const hash = crypto.scryptSync(pw, salt, 64, { N: 16384, r: 8, p: 1 });
+    return `scrypt$${salt.toString('base64')}$${hash.toString('base64')}`;
+  }
+  function checkPassword(pw, stored) {
+    const [, s, h] = String(stored).split('$');
+    if (!s || !h) return false;
+    const hash = crypto.scryptSync(pw, Buffer.from(s, 'base64'), 64, { N: 16384, r: 8, p: 1 });
+    return crypto.timingSafeEqual(hash, Buffer.from(h, 'base64'));
+  }
+  const validEmail = (e) => typeof e === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200;
+  const normEmail = (e) => String(e || '').trim().toLowerCase();
+  function validPassword(pw) {
+    if (typeof pw !== 'string' || pw.length < 8) fail(400, 'Le mot de passe doit contenir au moins 8 caractères.');
+  }
+
+  // ---------- E-mails (boîte d'envoi simulée : à brancher sur un prestataire UE en production) ----------
+  async function sendMail(to, subject, body) {
+    await run('INSERT INTO mails (to_email, subject, body) VALUES (?,?,?)', to, subject, body);
+    if (dev && !opts.quiet) console.log(`\n📧 À : ${to}\n   Objet : ${subject}\n   ${body.split('\n').join('\n   ')}\n`);
+  }
+
+  // ---------- Temps réel : abonnés SSE par projet ----------
+  const streams = new Map(); // projectId -> Set<{res, userId}>
+  function broadcast(projectId, event) {
+    const set = streams.get(Number(projectId));
+    if (!set) return;
+    const data = `data: ${JSON.stringify(event)}\n\n`;
+    for (const c of set) c.res.write(data);
+  }
+  function presence(projectId) {
+    const set = streams.get(Number(projectId)) || new Set();
+    const ids = [...new Set([...set].map((c) => c.userId))];
+    broadcast(projectId, { type: 'presence', users: ids });
+  }
+
+  // ---------- Contexte de la requête ----------
+  async function getSessionUser(req) {
+    const sid = parseCookies(req.headers.cookie).sid;
+    if (!sid) return null;
+    const s = await one('SELECT * FROM sessions WHERE token = ?', sid);
+    if (!s) return null;
+    if (now() - s.last_seen > SESSION_IDLE_MS) { await run('DELETE FROM sessions WHERE token = ?', sid); return null; }
+    if (now() - s.last_seen > 60000) await run('UPDATE sessions SET last_seen = ? WHERE token = ?', now(), sid);
+    const user = await one('SELECT * FROM users WHERE id = ?', s.user_id);
+    return user ? { user, sid } : null;
+  }
+  function requireUser(ctx) { if (!ctx.user) fail(401, 'Connexion requise.'); return ctx.user; }
+  async function membership(userId, orgId) { return await one('SELECT * FROM members WHERE org_id = ? AND user_id = ?', orgId, userId); }
+  async function touchMember(orgId, userId) { await run("UPDATE members SET last_access = now() WHERE org_id = ? AND user_id = ?", orgId, userId); }
+
+  // Organisation courante de l'utilisateur (vérifie l'appartenance).
+  async function requireOrg(ctx) {
+    const user = requireUser(ctx);
+    const orgId = user.current_org_id;
+    const m = orgId && await membership(user.id, orgId);
+    if (!m) fail(409, "Aucune organisation sélectionnée.", { code: 'NO_ORG' });
+    const org = await one('SELECT * FROM orgs WHERE id = ?', orgId);
+    return { user, org, role: m.role, isAdmin: m.role === 'admin' };
+  }
+  function requireAdmin(c) { if (!c.isAdmin) fail(403, 'Action réservée aux admins.'); return c; }
+  function isReadOnly(org) { return org.sub_status === 'trial' && now() > org.trial_ends_at; }
+  function requireWritable(c) {
+    if (isReadOnly(c.org)) fail(402, "L'essai est terminé : l'organisation est en lecture seule. Choisissez une offre pour continuer.", { code: 'READ_ONLY' });
+    return c;
+  }
+  // Projet accessible : même organisation que l'utilisateur, sinon 404 (on ne révèle pas son existence).
+  async function requireProject(ctx, projectId, { write = false } = {}) {
+    const user = requireUser(ctx);
+    if (!/^\d{1,9}$/.test(String(projectId))) fail(404, 'Projet introuvable.');
+    const p = await one('SELECT * FROM projects WHERE id = ? AND deleted_at IS NULL', Number(projectId));
+    const m = p && await membership(user.id, p.org_id);
+    if (!m) fail(404, 'Projet introuvable.');
+    const org = await one('SELECT * FROM orgs WHERE id = ?', p.org_id);
+    const c = { user, org, role: m.role, isAdmin: m.role === 'admin', project: p };
+    if (write) {
+      requireWritable(c);
+      if (p.archived) fail(409, 'Projet archivé : il est en lecture seule.');
+    }
+    return c;
+  }
+  // Récupère une ligne d'une table enfant et vérifie l'accès via son projet.
+  async function requireChild(ctx, table, id, opts2) {
+    if (!/^\d{1,9}$/.test(String(id))) fail(404, 'Élément introuvable.');
+    const row = await one(`SELECT * FROM ${table} WHERE id = ?`, Number(id));
+    if (!row) fail(404, 'Élément introuvable.');
+    const c = await requireProject(ctx, row.project_id, opts2);
+    if (row.org_id !== c.project.org_id) fail(404, 'Élément introuvable.');
+    return { ...c, row };
+  }
+
+  // ---------- Sessions ----------
+  async function startSession(res, userId) {
+    const t = token();
+    await run('INSERT INTO sessions (token, user_id, last_seen) VALUES (?,?,?)', t, userId, now());
+    res.setHeader('Set-Cookie', `sid=${t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_IDLE_MS / 1000}${opts.secureCookies ? '; Secure' : ''}`);
+  }
+  const publicUser = (u) => u && ({ id: u.id, name: u.name, email: u.email, email_verified: !!u.email_verified, theme: u.theme, notif_assign: !!u.notif_assign, notif_daily: !!u.notif_daily, current_org_id: u.current_org_id });
+
+  // ===================================================================
+  // AUTHENTIFICATION
+  // ===================================================================
+  router.add('POST', '/api/auth/signup', async (ctx) => {
+    const { name, email: rawEmail, password } = ctx.body;
+    const email = normEmail(rawEmail);
+    if (!name || !String(name).trim()) fail(400, 'Indiquez votre nom.');
+    if (!validEmail(email)) fail(400, 'Adresse e-mail invalide.');
+    validPassword(password);
+    if (await one('SELECT id FROM users WHERE email = ?', email)) fail(409, 'Un compte existe déjà avec cette adresse.');
+    const vt = token();
+    const r = await run('INSERT INTO users (email, name, password_hash, verify_token) VALUES (?,?,?,?)', email, String(name).trim().slice(0, 80), hashPassword(password), vt);
+    await sendMail(email, 'Confirmez votre adresse e-mail', `Bonjour ${name},\n\nConfirmez votre adresse pour créer votre premier projet :\n${baseUrl}/api/auth/verify?token=${vt}\n\nL'équipe CapJ`);
+    await startSession(ctx.res, Number(r.lastInsertRowid));
+    return { user: publicUser(await one('SELECT * FROM users WHERE id = ?', r.lastInsertRowid)) };
+  });
+
+  router.add('GET', '/api/auth/verify', async (ctx) => {
+    const t = ctx.query.get('token');
+    const u = t && await one('SELECT * FROM users WHERE verify_token = ?', t);
+    if (u) await run('UPDATE users SET email_verified = 1, verify_token = NULL WHERE id = ?', u.id);
+    ctx.res.writeHead(302, { Location: u ? '/?verified=1' : '/?verified=0' });
+    ctx.res.end();
+    return undefined;
+  });
+
+  router.add('POST', '/api/auth/resend-verification', async (ctx) => {
+    const u = requireUser(ctx);
+    if (u.email_verified) return { ok: true };
+    const vt = token();
+    await run('UPDATE users SET verify_token = ? WHERE id = ?', vt, u.id);
+    await sendMail(u.email, 'Confirmez votre adresse e-mail', `Lien de confirmation :\n${baseUrl}/api/auth/verify?token=${vt}`);
+    return { ok: true };
+  });
+
+  router.add('POST', '/api/auth/login', async (ctx) => {
+    const email = normEmail(ctx.body.email);
+    const attempt = await one('SELECT * FROM login_attempts WHERE email = ?', email);
+    if (attempt && attempt.locked_until > now()) {
+      const min = Math.ceil((attempt.locked_until - now()) / 60000);
+      fail(429, `Trop de tentatives. Réessayez dans ${min} minute${min > 1 ? 's' : ''}.`);
+    }
+    const u = await one('SELECT * FROM users WHERE email = ?', email);
+    if (!u || !checkPassword(String(ctx.body.password || ''), u.password_hash)) {
+      const failures = (attempt && attempt.locked_until <= now() && attempt.failures >= LOGIN_MAX_FAILURES ? 0 : attempt?.failures || 0) + 1;
+      const locked = failures >= LOGIN_MAX_FAILURES ? now() + LOGIN_LOCK_MS : 0;
+      await run('INSERT INTO login_attempts (email, failures, locked_until) VALUES (?,?,?) ON CONFLICT(email) DO UPDATE SET failures = excluded.failures, locked_until = excluded.locked_until', email, failures, locked);
+      fail(401, 'E-mail ou mot de passe incorrect.');
+    }
+    await run('DELETE FROM login_attempts WHERE email = ?', email);
+    await startSession(ctx.res, u.id);
+    return { user: publicUser(u) };
+  });
+
+  router.add('POST', '/api/auth/logout', async (ctx) => {
+    if (ctx.sid) await run('DELETE FROM sessions WHERE token = ?', ctx.sid);
+    ctx.res.setHeader('Set-Cookie', 'sid=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0');
+    return { ok: true };
+  });
+
+  router.add('POST', '/api/auth/forgot', async (ctx) => {
+    const u = await one('SELECT * FROM users WHERE email = ?', normEmail(ctx.body.email));
+    if (u) {
+      const t = token();
+      await run('INSERT INTO reset_tokens (token, user_id, expires_at) VALUES (?,?,?)', t, u.id, now() + RESET_TTL_MS);
+      await sendMail(u.email, 'Réinitialiser votre mot de passe', `Ce lien est valable 1 heure et ne sert qu'une fois :\n${baseUrl}/reinitialiser?token=${t}`);
+    }
+    return { ok: true }; // même réponse que le compte existe ou non
+  });
+
+  router.add('POST', '/api/auth/reset', async (ctx) => {
+    const r = await one('SELECT * FROM reset_tokens WHERE token = ?', String(ctx.body.token || ''));
+    if (!r || r.used || r.expires_at < now()) fail(400, 'Lien invalide ou expiré. Refaites une demande.');
+    validPassword(ctx.body.password);
+    await tx(async () => {
+      await run('UPDATE reset_tokens SET used = 1 WHERE token = ?', r.token);
+      await run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(ctx.body.password), r.user_id);
+      await run('DELETE FROM sessions WHERE user_id = ?', r.user_id); // déconnecte les autres appareils
+    });
+    return { ok: true };
+  });
+
+  // ===================================================================
+  // PROFIL
+  // ===================================================================
+  router.add('GET', '/api/me', async (ctx) => {
+    if (!ctx.user) return { user: null };
+    const orgs = await all(`SELECT o.id, o.name, o.logo, m.role FROM members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.name`, ctx.user.id);
+    let current = orgs.find((o) => o.id === ctx.user.current_org_id) || null;
+    if (!current && orgs.length) { current = orgs[0]; await run('UPDATE users SET current_org_id = ? WHERE id = ?', current.id, ctx.user.id); }
+    let org = null;
+    if (current) {
+      const o = await one('SELECT * FROM orgs WHERE id = ?', current.id);
+      await touchMember(o.id, ctx.user.id);
+      org = { id: o.id, name: o.name, logo: o.logo, role: current.role, plan: o.plan, sub_status: o.sub_status, trial_ends_at: o.trial_ends_at, read_only: isReadOnly(o) };
+    }
+    const u = await one('SELECT * FROM users WHERE id = ?', ctx.user.id);
+    return { user: publicUser(u), orgs, org, dev };
+  });
+
+  router.add('PATCH', '/api/me', async (ctx) => {
+    const u = requireUser(ctx);
+    const b = ctx.body;
+    if (b.name !== undefined) { if (!String(b.name).trim()) fail(400, 'Le nom est obligatoire.'); await run('UPDATE users SET name = ? WHERE id = ?', String(b.name).trim().slice(0, 80), u.id); }
+    if (b.theme !== undefined) { if (!['clair', 'sombre', 'auto'].includes(b.theme)) fail(400, 'Thème inconnu.'); await run('UPDATE users SET theme = ? WHERE id = ?', b.theme, u.id); }
+    if (b.notif_assign !== undefined) await run('UPDATE users SET notif_assign = ? WHERE id = ?', b.notif_assign ? 1 : 0, u.id);
+    if (b.notif_daily !== undefined) await run('UPDATE users SET notif_daily = ? WHERE id = ?', b.notif_daily ? 1 : 0, u.id);
+    if (b.new_password !== undefined) {
+      if (!checkPassword(String(b.current_password || ''), u.password_hash)) fail(400, 'Mot de passe actuel incorrect.');
+      validPassword(b.new_password);
+      await run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(b.new_password), u.id);
+    }
+    return { user: publicUser(await one('SELECT * FROM users WHERE id = ?', u.id)) };
+  });
+
+  // ===================================================================
+  // ORGANISATIONS
+  // ===================================================================
+  router.add('POST', '/api/orgs', async (ctx) => {
+    const u = requireUser(ctx);
+    const name = String(ctx.body.name || '').trim();
+    if (!name) fail(400, "Donnez un nom à votre organisation.");
+    const id = await tx(async () => {
+      const r = await run('INSERT INTO orgs (name, trial_ends_at) VALUES (?,?)', name.slice(0, 80), now() + D.TRIAL_DAYS * DAY);
+      const orgId = Number(r.lastInsertRowid);
+      await run("INSERT INTO members (org_id, user_id, role, last_access) VALUES (?,?,'admin',now())", orgId, u.id); // RG-01
+      await run('UPDATE users SET current_org_id = ? WHERE id = ?', orgId, u.id);
+      return orgId;
+    });
+    return { id };
+  });
+
+  router.add('POST', '/api/orgs/:id/switch', async (ctx) => {
+    const u = requireUser(ctx);
+    if (!await membership(u.id, Number(ctx.params.id))) fail(404, 'Organisation introuvable.');
+    await run('UPDATE users SET current_org_id = ? WHERE id = ?', Number(ctx.params.id), u.id);
+    return { ok: true };
+  });
+
+  async function orgUsage(orgId) {
+    const members = (await one('SELECT COUNT(*) n FROM members WHERE org_id = ?', orgId)).n;
+    const pending = (await one("SELECT COUNT(*) n FROM invitations WHERE org_id = ? AND status = 'pending' AND expires_at > ?", orgId, now())).n;
+    const projects = (await one('SELECT COUNT(*) n FROM projects WHERE org_id = ? AND archived = 0 AND deleted_at IS NULL', orgId)).n;
+    return { members, pending, projects };
+  }
+  const planInfo = (plan) => { const p = D.PLANS[plan]; return { ...p, projects: p.projects === Infinity ? null : p.projects }; };
+
+  router.add('GET', '/api/org', async (ctx) => {
+    const c = await requireOrg(ctx);
+    const members = await all(`SELECT u.id, u.name, u.email, m.role, m.joined_at, m.last_access FROM members m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? ORDER BY u.name`, c.org.id);
+    const invitations = c.isAdmin ? await all("SELECT id, email, role, expires_at, status FROM invitations WHERE org_id = ? AND status = 'pending' ORDER BY id DESC", c.org.id) : [];
+    return {
+      org: { id: c.org.id, name: c.org.name, logo: c.org.logo, plan: c.org.plan, billing_cycle: c.org.billing_cycle, sub_status: c.org.sub_status, trial_ends_at: c.org.trial_ends_at, read_only: isReadOnly(c.org) },
+      role: c.role, members, invitations, usage: await orgUsage(c.org.id), plan: planInfo(c.org.plan),
+    };
+  });
+
+  router.add('PATCH', '/api/org', async (ctx) => {
+    const c = requireWritable(requireAdmin(await requireOrg(ctx)));
+    if (ctx.body.name !== undefined) { const n = String(ctx.body.name).trim(); if (!n) fail(400, 'Le nom est obligatoire.'); await run('UPDATE orgs SET name = ? WHERE id = ?', n.slice(0, 80), c.org.id); }
+    if (ctx.body.logo !== undefined) {
+      const logo = ctx.body.logo;
+      if (logo && !/^data:image\/(png|jpeg|svg\+xml|webp);base64,/.test(logo)) fail(400, 'Logo : image PNG, JPEG, SVG ou WebP attendue.');
+      if (logo && logo.length > 300_000) fail(400, 'Logo trop lourd (200 Ko maximum).');
+      await run('UPDATE orgs SET logo = ? WHERE id = ?', logo || null, c.org.id);
+    }
+    return { ok: true };
+  });
+
+  // Suppression définitive de l'organisation (RGPD) : il faut retaper son nom.
+  router.add('DELETE', '/api/org', async (ctx) => {
+    const c = requireAdmin(await requireOrg(ctx));
+    if (String(ctx.body.confirm_name || '').trim() !== c.org.name) fail(400, "Retapez exactement le nom de l'organisation pour confirmer.");
+    await tx(async () => {
+      for (const t of ['tickets', 'history', 'decisions', 'domains', 'ticket_types', 'columns', 'invoices']) await run(`DELETE FROM ${t} WHERE org_id = ?`, c.org.id);
+      await run('DELETE FROM user_filters WHERE project_id IN (SELECT id FROM projects WHERE org_id = ?)', c.org.id);
+      await run('DELETE FROM projects WHERE org_id = ?', c.org.id);
+      await run('DELETE FROM invitations WHERE org_id = ?', c.org.id);
+      await run('UPDATE users SET current_org_id = NULL WHERE current_org_id = ?', c.org.id);
+      await run('DELETE FROM members WHERE org_id = ?', c.org.id);
+      await run('DELETE FROM orgs WHERE id = ?', c.org.id);
+    });
+    return { ok: true };
+  });
+
+  // Export RGPD de toutes les données de l'organisation.
+  router.add('GET', '/api/org/export', async (ctx) => {
+    const c = requireAdmin(await requireOrg(ctx));
+    const id = c.org.id;
+    const data = {
+      exported_at: new Date(now()).toISOString(),
+      organisation: await one('SELECT id, name, plan, billing_cycle, sub_status, created_at FROM orgs WHERE id = ?', id),
+      membres: await all('SELECT u.id, u.name, u.email, m.role, m.joined_at, m.last_access FROM members m JOIN users u ON u.id = m.user_id WHERE m.org_id = ?', id),
+      projets: await all('SELECT * FROM projects WHERE org_id = ?', id),
+      colonnes: await all('SELECT * FROM columns WHERE org_id = ?', id),
+      domaines: await all('SELECT * FROM domains WHERE org_id = ?', id),
+      types: await all('SELECT * FROM ticket_types WHERE org_id = ?', id),
+      tickets: await all('SELECT * FROM tickets WHERE org_id = ?', id),
+      historique: await all('SELECT * FROM history WHERE org_id = ?', id),
+      decisions: await all('SELECT * FROM decisions WHERE org_id = ?', id),
+      factures: await all('SELECT * FROM invoices WHERE org_id = ?', id),
+    };
+    ctx.res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="capj-export-${id}.json"`, ...SECURITY_HEADERS });
+    ctx.res.end(JSON.stringify(data, null, 2));
+    return undefined;
+  });
+
+  // ---------- Membres ----------
+  async function adminCount(orgId) { return (await one("SELECT COUNT(*) n FROM members WHERE org_id = ? AND role = 'admin'", orgId)).n; }
+
+  router.add('PATCH', '/api/org/members/:userId', async (ctx) => {
+    const c = requireWritable(requireAdmin(await requireOrg(ctx)));
+    const target = await membership(Number(ctx.params.userId), c.org.id);
+    if (!target) fail(404, 'Membre introuvable.');
+    const role = ctx.body.role;
+    if (!['admin', 'collaborateur'].includes(role)) fail(400, 'Rôle inconnu.');
+    if (target.role === 'admin' && role !== 'admin' && await adminCount(c.org.id) <= 1) fail(409, "L'organisation doit garder au moins un admin."); // RG-02
+    await run('UPDATE members SET role = ? WHERE org_id = ? AND user_id = ?', role, c.org.id, target.user_id);
+    return { ok: true };
+  });
+
+  router.add('DELETE', '/api/org/members/:userId', async (ctx) => {
+    const c = requireWritable(requireAdmin(await requireOrg(ctx)));
+    const uid = Number(ctx.params.userId);
+    const target = await membership(uid, c.org.id);
+    if (!target) fail(404, 'Membre introuvable.');
+    if (target.role === 'admin' && await adminCount(c.org.id) <= 1) fail(409, "Impossible de retirer le dernier admin."); // RG-02
+    await tx(async () => {
+      // RG-03 : ses tickets passent « Non assigné », l'auteur d'origine reste dans l'historique.
+      const tickets = await all('SELECT id FROM tickets WHERE org_id = ? AND assignee_id = ? AND deleted_at IS NULL', c.org.id, uid);
+      const who = (await one('SELECT name FROM users WHERE id = ?', uid)).name;
+      for (const t of tickets) await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', c.org.id, t.id, c.user.id, 'responsable', who, null);
+      await run('UPDATE tickets SET assignee_id = NULL WHERE org_id = ? AND assignee_id = ?', c.org.id, uid);
+      await run('UPDATE domains SET decider_id = NULL WHERE org_id = ? AND decider_id = ?', c.org.id, uid);
+      await run('DELETE FROM members WHERE org_id = ? AND user_id = ?', c.org.id, uid);
+      await run('UPDATE users SET current_org_id = NULL WHERE id = ? AND current_org_id = ?', uid, c.org.id);
+    });
+    for (const p of await all('SELECT id FROM projects WHERE org_id = ?', c.org.id)) broadcast(p.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+
+  // ---------- Invitations ----------
+  async function sendInvitation(org, inv, inviter) {
+    await sendMail(inv.email, `${inviter.name} vous invite sur CapJ`, `Bonjour,\n\n${inviter.name} vous invite à rejoindre « ${org.name} » en tant que ${inv.role}.\nCe lien est valable 7 jours :\n${baseUrl}/invitation?token=${inv.token}`);
+  }
+
+  router.add('POST', '/api/org/invitations', async (ctx) => {
+    const c = requireWritable(requireAdmin(await requireOrg(ctx)));
+    const email = normEmail(ctx.body.email);
+    const role = ctx.body.role || 'collaborateur';
+    if (!validEmail(email)) fail(400, 'Adresse e-mail invalide.');
+    if (!['admin', 'collaborateur'].includes(role)) fail(400, 'Rôle inconnu.');
+    if (await one('SELECT 1 FROM members m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? AND u.email = ?', c.org.id, email)) fail(409, 'Cette personne fait déjà partie de l\'organisation.');
+    const existing = await one("SELECT * FROM invitations WHERE org_id = ? AND email = ? AND status = 'pending' AND expires_at > ?", c.org.id, email, now());
+    if (existing) fail(409, 'Une invitation est déjà en attente pour cette adresse : renvoyez-la.');
+    const u = await orgUsage(c.org.id);
+    const limit = D.PLANS[c.org.plan].members;
+    if (u.members + u.pending >= limit) fail(402, `Votre offre ${D.PLANS[c.org.plan].label} est limitée à ${limit} membres (invitations en attente comprises). Changez d'offre pour inviter davantage.`, { code: 'PLAN_LIMIT' });
+    const inv = { email, role, token: token(), expires_at: now() + INVITE_TTL_MS };
+    await run('INSERT INTO invitations (org_id, email, role, token, expires_at, created_by) VALUES (?,?,?,?,?,?)', c.org.id, email, role, inv.token, inv.expires_at, c.user.id);
+    await sendInvitation(c.org, inv, c.user);
+    return { ok: true };
+  });
+
+  router.add('POST', '/api/org/invitations/:id/resend', async (ctx) => {
+    const c = requireWritable(requireAdmin(await requireOrg(ctx)));
+    const inv = await one("SELECT * FROM invitations WHERE id = ? AND org_id = ? AND status = 'pending'", Number(ctx.params.id), c.org.id);
+    if (!inv) fail(404, 'Invitation introuvable.');
+    inv.token = token(); inv.expires_at = now() + INVITE_TTL_MS;
+    await run('UPDATE invitations SET token = ?, expires_at = ? WHERE id = ?', inv.token, inv.expires_at, inv.id);
+    await sendInvitation(c.org, inv, c.user);
+    return { ok: true };
+  });
+
+  router.add('DELETE', '/api/org/invitations/:id', async (ctx) => {
+    const c = requireAdmin(await requireOrg(ctx));
+    const r = await run("UPDATE invitations SET status = 'cancelled' WHERE id = ? AND org_id = ? AND status = 'pending'", Number(ctx.params.id), c.org.id);
+    if (!r.changes) fail(404, 'Invitation introuvable.');
+    return { ok: true };
+  });
+
+  router.add('GET', '/api/invitations/:token', async (ctx) => {
+    const inv = await one('SELECT i.*, o.name AS org_name FROM invitations i JOIN orgs o ON o.id = i.org_id WHERE token = ?', ctx.params.token);
+    if (!inv || inv.status !== 'pending' || inv.expires_at < now()) fail(404, 'Invitation invalide, annulée ou expirée.');
+    return { org_name: inv.org_name, email: inv.email, role: inv.role, has_account: !!await one('SELECT 1 FROM users WHERE email = ?', inv.email) };
+  });
+
+  router.add('POST', '/api/invitations/:token/accept', async (ctx) => {
+    const u = requireUser(ctx);
+    const inv = await one('SELECT * FROM invitations WHERE token = ?', ctx.params.token);
+    if (!inv || inv.status !== 'pending' || inv.expires_at < now()) fail(404, 'Invitation invalide, annulée ou expirée.');
+    if (inv.email !== u.email) fail(403, `Cette invitation est destinée à ${inv.email}. Connectez-vous avec cette adresse.`);
+    await tx(async () => {
+      if (!await membership(u.id, inv.org_id)) await run("INSERT INTO members (org_id, user_id, role, last_access) VALUES (?,?,?,now())", inv.org_id, u.id, inv.role);
+      await run("UPDATE invitations SET status = 'accepted' WHERE id = ?", inv.id);
+      await run('UPDATE users SET current_org_id = ?, email_verified = 1 WHERE id = ?', inv.org_id, u.id); // le lien prouve l'adresse
+    });
+    return { org_id: inv.org_id };
+  });
+
+  // ===================================================================
+  // ABONNEMENT (paiement simulé : à remplacer par Stripe Checkout / Billing)
+  // ===================================================================
+  router.add('GET', '/api/org/billing', async (ctx) => {
+    const c = await requireOrg(ctx);
+    const plans = Object.entries(D.PLANS).filter(([k]) => k !== 'essai').map(([k, p]) => ({ key: k, ...planInfo(k), annual: D.planPrice(k, 'annuel') }));
+    return {
+      plan: c.org.plan, billing_cycle: c.org.billing_cycle, sub_status: c.org.sub_status, trial_ends_at: c.org.trial_ends_at, read_only: isReadOnly(c.org),
+      purge_at: isReadOnly(c.org) ? c.org.trial_ends_at + D.READONLY_RETENTION_DAYS * DAY : null,
+      plans, usage: await orgUsage(c.org.id),
+      invoices: c.isAdmin ? await all('SELECT id, number, plan, cycle, amount_ht, created_at FROM invoices WHERE org_id = ? ORDER BY id DESC', c.org.id) : [],
+    };
+  });
+
+  router.add('POST', '/api/org/billing/subscribe', async (ctx) => {
+    const c = requireAdmin(await requireOrg(ctx));
+    const { plan, cycle = 'mensuel', card } = ctx.body;
+    if (!D.PLANS[plan] || plan === 'essai') fail(400, 'Offre inconnue.');
+    if (!['mensuel', 'annuel'].includes(cycle)) fail(400, 'Rythme de paiement inconnu.');
+    const u = await orgUsage(c.org.id);
+    const p = D.PLANS[plan];
+    if (u.members > p.members) fail(409, `Vous avez ${u.members} membres : l'offre ${p.label} en permet ${p.members}.`);
+    if (u.projects > p.projects) fail(409, `Vous avez ${u.projects} projets actifs : l'offre ${p.label} en permet ${p.projects}. Archivez-en d'abord.`);
+    // Cartes de test (comme Stripe) : 4242… acceptée, 4000 0000 0000 0002 refusée.
+    const digits = String(card || '').replace(/\s/g, '');
+    if (digits === '4000000000000002') fail(402, 'Paiement refusé par la banque. Essayez une autre carte.');
+    if (digits !== '4242424242424242') fail(400, 'Mode démonstration : utilisez la carte de test 4242 4242 4242 4242.');
+    const amount = D.planPrice(plan, cycle);
+    await tx(async () => {
+      await run("UPDATE orgs SET plan = ?, billing_cycle = ?, sub_status = 'active' WHERE id = ?", plan, cycle, c.org.id);
+      const n = (await one('SELECT COUNT(*) n FROM invoices')).n + 1;
+      await run('INSERT INTO invoices (org_id, number, plan, cycle, amount_ht) VALUES (?,?,?,?,?)', c.org.id, `F${new Date(now()).getFullYear()}-${String(n).padStart(5, '0')}`, plan, cycle, amount);
+    });
+    return { ok: true };
+  });
+
+  router.add('GET', '/api/org/invoices/:id', async (ctx) => {
+    const c = requireAdmin(await requireOrg(ctx));
+    const inv = await one('SELECT * FROM invoices WHERE id = ? AND org_id = ?', Number(ctx.params.id), c.org.id);
+    if (!inv) fail(404, 'Facture introuvable.');
+    const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const tva = +(inv.amount_ht * 0.2).toFixed(2);
+    const html = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>Facture ${esc(inv.number)}</title>
+<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;color:#15253E}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}.r{text-align:right}</style>
+<h1>Facture ${esc(inv.number)}</h1><p>Date : ${esc(inv.created_at.slice(0, 10))}<br>Client : ${esc(c.org.name)}</p>
+<p><em>Document de démonstration — l'émetteur, ses mentions légales (SIREN, TVA intracommunautaire) et la facturation réelle seront gérés par le prestataire de paiement.</em></p>
+<table><tr><th>Désignation</th><th class="r">Montant HT</th></tr><tr><td>Abonnement CapJ – offre ${esc(D.PLANS[inv.plan].label)} (${esc(inv.cycle)})</td><td class="r">${inv.amount_ht.toFixed(2)} €</td></tr>
+<tr><td>TVA 20 %</td><td class="r">${tva.toFixed(2)} €</td></tr><tr><th>Total TTC</th><th class="r">${(inv.amount_ht + tva).toFixed(2)} €</th></tr></table></html>`;
+    ctx.res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...SECURITY_HEADERS });
+    ctx.res.end(html);
+    return undefined;
+  });
+
+  // ===================================================================
+  // PROJETS
+  // ===================================================================
+  async function projectSummary(p) {
+    const today = D.todayIso(new Date(now()));
+    const stats = await one(`SELECT COUNT(*) total, SUM(CASE WHEN c.is_done = 1 THEN 1 ELSE 0 END) done FROM tickets t JOIN columns c ON c.id = t.column_id WHERE t.project_id = ? AND t.deleted_at IS NULL AND c.in_scope = 1`, p.id);
+    const tomorrow = D.iso(new Date(new Date(today + 'T00:00:00Z').getTime() + DAY));
+    return {
+      id: p.id, name: p.name, description: p.description, start_date: p.start_date, target_date: p.target_date, archived: !!p.archived,
+      days_left: D.daysUntil(p.target_date, today),
+      workdays_left: D.workdaysBetween(tomorrow, p.target_date, p).length + (D.isWorkday(today, p) && today <= p.target_date ? 1 : 0),
+      done: stats.done || 0, total: stats.total || 0,
+      pct: stats.total ? Math.round(((stats.done || 0) / stats.total) * 100) : 0,
+    };
+  }
+  const validDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+  function validWorkdays(w) {
+    const arr = String(w).split(',').map(Number);
+    if (!arr.length || arr.some((n) => !(n >= 1 && n <= 7))) fail(400, 'Jours ouvrés invalides.');
+    return [...new Set(arr)].sort().join(',');
+  }
+  async function checkProjectLimit(org, extra = 1) {
+    const limit = D.PLANS[org.plan].projects;
+    if ((await orgUsage(org.id)).projects + extra > limit) fail(402, `Votre offre ${D.PLANS[org.plan].label} est limitée à ${limit} projet${limit > 1 ? 's' : ''} actif${limit > 1 ? 's' : ''}. Archivez un projet ou changez d'offre.`, { code: 'PLAN_LIMIT' });
+  }
+  async function createStructure(projectId, orgId, tpl) {
+    for (const [i, col] of tpl.columns.entries()) await run('INSERT INTO columns (org_id, project_id, name, position, in_scope, is_done, is_wip, folded, wip_limit) VALUES (?,?,?,?,?,?,?,?,?)', orgId, projectId, col.name, i, col.in_scope ? 1 : 0, col.is_done ? 1 : 0, col.is_wip ? 1 : 0, col.folded ? 1 : 0, col.wip_limit ?? null);
+    for (const d of tpl.domains) await run('INSERT INTO domains (org_id, project_id, name, decider_id) VALUES (?,?,?,?)', orgId, projectId, typeof d === 'string' ? d : d.name, typeof d === 'string' ? null : d.decider_id ?? null);
+    for (const t of tpl.types) await run('INSERT INTO ticket_types (org_id, project_id, name) VALUES (?,?,?)', orgId, projectId, t);
+  }
+
+  router.add('GET', '/api/projects', async (ctx) => {
+    const c = await requireOrg(ctx);
+    const rows = await all('SELECT * FROM projects WHERE org_id = ? AND deleted_at IS NULL ORDER BY archived, target_date', c.org.id);
+    return { projects: await Promise.all(rows.map(projectSummary)), templates: Object.entries(D.TEMPLATES).map(([key, t]) => ({ key, label: t.label })) };
+  });
+
+  router.add('POST', '/api/projects', async (ctx) => {
+    const c = requireWritable(await requireOrg(ctx));
+    if (!c.user.email_verified) fail(403, 'Confirmez votre adresse e-mail avant de créer votre premier projet.', { code: 'EMAIL_NOT_VERIFIED' });
+    const b = ctx.body;
+    const name = String(b.name || '').trim();
+    if (!name) fail(400, 'Donnez un nom au projet.');
+    const start = b.start_date || D.todayIso(new Date(now()));
+    if (!validDate(start) || !validDate(b.target_date)) fail(400, 'Dates invalides (format AAAA-MM-JJ).');
+    if (b.target_date < start) fail(400, 'La date cible doit suivre la date de début.');
+    const tpl = D.TEMPLATES[b.template || 'vierge'];
+    if (!tpl) fail(400, 'Modèle inconnu.');
+    await checkProjectLimit(c.org);
+    const id = await tx(async () => {
+      const r = await run('INSERT INTO projects (org_id, name, description, start_date, target_date, workdays, rules) VALUES (?,?,?,?,?,?,?)',
+        c.org.id, name.slice(0, 120), String(b.description || '').slice(0, 500), start, b.target_date, b.workdays ? validWorkdays(b.workdays) : '1,2,3,4,5', D.DEFAULT_RULES);
+      const pid = Number(r.lastInsertRowid);
+      await createStructure(pid, c.org.id, tpl);
+      return pid;
+    });
+    return { id };
+  });
+
+  // Dupliquer : structure seule (colonnes, domaines, types, règles), sans tickets ni décisions.
+  router.add('POST', '/api/projects/:id/duplicate', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id);
+    requireWritable(c);
+    await checkProjectLimit(c.org);
+    const p = c.project;
+    const id = await tx(async () => {
+      const r = await run('INSERT INTO projects (org_id, name, description, start_date, target_date, workdays, exclude_holidays, wip_per_person, rules) VALUES (?,?,?,?,?,?,?,?,?)',
+        p.org_id, String(ctx.body.name || `${p.name} (copie)`).slice(0, 120), p.description, p.start_date, p.target_date, p.workdays, p.exclude_holidays, p.wip_per_person, p.rules);
+      const pid = Number(r.lastInsertRowid);
+      await createStructure(pid, p.org_id, {
+        columns: await all('SELECT * FROM columns WHERE project_id = ? ORDER BY position', p.id),
+        domains: await all('SELECT name, decider_id FROM domains WHERE project_id = ?', p.id),
+        types: (await all('SELECT name FROM ticket_types WHERE project_id = ?', p.id)).map((t) => t.name),
+      });
+      return pid;
+    });
+    return { id };
+  });
+
+  // Tableau complet d'un projet.
+  router.add('GET', '/api/projects/:id', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id);
+    const p = c.project;
+    await touchMember(p.org_id, c.user.id);
+    const columns = await all('SELECT * FROM columns WHERE project_id = ? AND org_id = ? ORDER BY position', p.id, p.org_id);
+    const tickets = await all('SELECT * FROM tickets WHERE project_id = ? AND org_id = ? AND deleted_at IS NULL ORDER BY position', p.id, p.org_id);
+    const members = await all('SELECT u.id, u.name, m.role FROM members m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? ORDER BY u.name', p.org_id);
+    const colById = new Map(columns.map((col) => [col.id, col]));
+    const bd = D.burndown(p, tickets.map((t) => ({ created_at: t.created_at, done_at: t.done_at, in_scope: colById.get(t.column_id)?.in_scope })), D.todayIso(new Date(now())));
+    // Alertes « en cours » (jamais bloquantes).
+    const wipCols = new Set(columns.filter((col) => col.is_wip).map((col) => col.id));
+    const perPerson = {};
+    for (const t of tickets) if (t.assignee_id && wipCols.has(t.column_id)) perPerson[t.assignee_id] = (perPerson[t.assignee_id] || 0) + 1;
+    const filters = await one('SELECT data FROM user_filters WHERE user_id = ? AND project_id = ?', c.user.id, p.id);
+    return {
+      project: { ...p, archived: !!p.archived, exclude_holidays: !!p.exclude_holidays },
+      summary: await projectSummary(p), burndown: bd, columns, tickets, members,
+      domains: await all('SELECT * FROM domains WHERE project_id = ? AND org_id = ? ORDER BY name', p.id, p.org_id),
+      types: await all('SELECT * FROM ticket_types WHERE project_id = ? AND org_id = ? ORDER BY id', p.id, p.org_id),
+      wip: { per_person: perPerson, limit: p.wip_per_person },
+      role: c.role, me: c.user.id, read_only: isReadOnly(c.org) || !!p.archived,
+      filters: filters ? JSON.parse(filters.data) : null,
+    };
+  });
+
+  router.add('PATCH', '/api/projects/:id', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id);
+    requireWritable(c);
+    const b = ctx.body; const p = c.project;
+    // Un projet archivé n'accepte qu'une chose : être désarchivé.
+    if (p.archived && !(b.archived === false && Object.keys(b).length === 1)) fail(409, 'Projet archivé : désarchivez-le pour le modifier.');
+    if (b.archived === false && p.archived) await checkProjectLimit(c.org);
+    const sets = []; const vals = [];
+    const set = (col, v) => { sets.push(`${col} = ?`); vals.push(v); };
+    if (b.name !== undefined) { const n = String(b.name).trim(); if (!n) fail(400, 'Le nom est obligatoire.'); set('name', n.slice(0, 120)); }
+    if (b.description !== undefined) set('description', String(b.description).slice(0, 500));
+    const start = b.start_date ?? p.start_date, target = b.target_date ?? p.target_date;
+    if (b.start_date !== undefined || b.target_date !== undefined) {
+      if (!validDate(start) || !validDate(target)) fail(400, 'Dates invalides.');
+      if (target < start) fail(400, 'La date cible doit suivre la date de début.');
+      set('start_date', start); set('target_date', target);
+    }
+    if (b.workdays !== undefined) set('workdays', validWorkdays(b.workdays));
+    if (b.exclude_holidays !== undefined) set('exclude_holidays', b.exclude_holidays ? 1 : 0);
+    if (b.wip_per_person !== undefined) { const n = Number(b.wip_per_person); if (!(n >= 1 && n <= 20)) fail(400, 'Limite « en cours » entre 1 et 20.'); set('wip_per_person', n); }
+    if (b.rules !== undefined) set('rules', String(b.rules).slice(0, 20000));
+    if (b.archived !== undefined) set('archived', b.archived ? 1 : 0);
+    if (sets.length) await run(`UPDATE projects SET ${sets.join(', ')} WHERE id = ? AND org_id = ?`, ...vals, p.id, p.org_id);
+    broadcast(p.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+
+  // Suppression (admin) : il faut retaper le nom ; corbeille 30 jours (RG-07).
+  router.add('DELETE', '/api/projects/:id', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id);
+    if (!c.isAdmin) fail(403, 'Seul un admin peut supprimer un projet.');
+    if (String(ctx.body.confirm_name || '').trim() !== c.project.name) fail(400, 'Retapez exactement le nom du projet pour confirmer.');
+    await run('UPDATE projects SET deleted_at = ? WHERE id = ?', now(), c.project.id);
+    broadcast(c.project.id, { type: 'deleted', by: c.user.id });
+    return { ok: true };
+  });
+
+  router.add('GET', '/api/trash', async (ctx) => {
+    const c = requireAdmin(await requireOrg(ctx));
+    return { projects: (await all('SELECT id, name, deleted_at FROM projects WHERE org_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC', c.org.id)).map((p) => ({ ...p, purge_at: p.deleted_at + TRASH_MS })) };
+  });
+
+  router.add('POST', '/api/trash/:id/restore', async (ctx) => {
+    const c = requireWritable(requireAdmin(await requireOrg(ctx)));
+    const p = await one('SELECT * FROM projects WHERE id = ? AND org_id = ? AND deleted_at IS NOT NULL', Number(ctx.params.id), c.org.id);
+    if (!p) fail(404, 'Projet introuvable dans la corbeille.');
+    if (!p.archived) await checkProjectLimit(c.org);
+    await run('UPDATE projects SET deleted_at = NULL WHERE id = ?', p.id);
+    return { ok: true };
+  });
+
+  async function purgeTrash() {
+    const old = await all('SELECT id FROM projects WHERE deleted_at IS NOT NULL AND deleted_at < ?', now() - TRASH_MS);
+    for (const p of old) await tx(async () => {
+      await run('DELETE FROM history WHERE ticket_id IN (SELECT id FROM tickets WHERE project_id = ?)', p.id);
+      await run('DELETE FROM user_filters WHERE project_id = ?', p.id);
+      await run('DELETE FROM projects WHERE id = ?', p.id); // cascade : colonnes, tickets, domaines, types, décisions
+    });
+    return old.length;
+  }
+
+  // ---------- Filtres mémorisés par utilisateur ----------
+  router.add('PUT', '/api/projects/:id/filters', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id);
+    const data = JSON.stringify(ctx.body || {}).slice(0, 2000);
+    await run('INSERT INTO user_filters (user_id, project_id, data) VALUES (?,?,?) ON CONFLICT(user_id, project_id) DO UPDATE SET data = excluded.data', c.user.id, c.project.id, data);
+    return { ok: true };
+  });
+
+  // ---------- Colonnes ----------
+  router.add('POST', '/api/projects/:id/columns', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id, { write: true });
+    const name = String(ctx.body.name || '').trim();
+    if (!name) fail(400, 'Nom de colonne obligatoire.');
+    const pos = (await one('SELECT COALESCE(MAX(position), -1) + 1 p FROM columns WHERE project_id = ? AND folded = 0', c.project.id)).p;
+    await run('UPDATE columns SET position = position + 1 WHERE project_id = ? AND position >= ?', c.project.id, pos);
+    await run('INSERT INTO columns (org_id, project_id, name, position, in_scope) VALUES (?,?,?,?,?)', c.project.org_id, c.project.id, name.slice(0, 40), pos, ctx.body.in_scope === false ? 0 : 1);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+
+  router.add('PATCH', '/api/columns/:id', async (ctx) => {
+    const c = await requireChild(ctx, 'columns', ctx.params.id, { write: true });
+    const b = ctx.body;
+    if (b.name !== undefined) { const n = String(b.name).trim(); if (!n) fail(400, 'Nom obligatoire.'); await run('UPDATE columns SET name = ? WHERE id = ?', n.slice(0, 40), c.row.id); }
+    if (b.wip_limit !== undefined) await run('UPDATE columns SET wip_limit = ? WHERE id = ?', b.wip_limit ? Math.max(1, Number(b.wip_limit)) : null, c.row.id);
+    if (b.in_scope !== undefined) await run('UPDATE columns SET in_scope = ? WHERE id = ?', b.in_scope ? 1 : 0, c.row.id);
+    if (b.is_wip !== undefined) await run('UPDATE columns SET is_wip = ? WHERE id = ?', b.is_wip ? 1 : 0, c.row.id);
+    if (b.folded !== undefined) await run('UPDATE columns SET folded = ? WHERE id = ?', b.folded ? 1 : 0, c.row.id);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+
+  router.add('PUT', '/api/projects/:id/columns/order', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id, { write: true });
+    const ids = (ctx.body.ids || []).map(Number);
+    const existing = (await all('SELECT id FROM columns WHERE project_id = ?', c.project.id)).map((r) => r.id);
+    if (ids.length !== existing.length || !existing.every((id) => ids.includes(id))) fail(400, 'Ordre de colonnes invalide.');
+    await tx(async () => { for (const [i, id] of ids.entries()) await run('UPDATE columns SET position = ? WHERE id = ? AND project_id = ?', i, id, c.project.id); });
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+
+  router.add('DELETE', '/api/columns/:id', async (ctx) => {
+    const c = await requireChild(ctx, 'columns', ctx.params.id, { write: true });
+    if (await one('SELECT 1 FROM tickets WHERE column_id = ? AND deleted_at IS NULL', c.row.id)) fail(409, 'Videz la colonne avant de la supprimer.');
+    if (c.row.is_done && (await one('SELECT COUNT(*) n FROM columns WHERE project_id = ? AND is_done = 1', c.project.id)).n <= 1) fail(409, 'Le projet doit garder une colonne « Fait ».');
+    if ((await one('SELECT COUNT(*) n FROM columns WHERE project_id = ?', c.project.id)).n <= 2) fail(409, 'Un projet garde au moins deux colonnes.');
+    await run('DELETE FROM tickets WHERE column_id = ?', c.row.id); // tickets déjà supprimés (corbeille courte)
+    await run('DELETE FROM columns WHERE id = ?', c.row.id);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+
+  // ---------- Domaines et types ----------
+  async function checkMemberOfProject(project, userId) {
+    if (userId === null || userId === undefined || userId === '') return null;
+    if (!await membership(Number(userId), project.org_id)) fail(400, "Cette personne ne fait pas partie de l'organisation.");
+    return Number(userId);
+  }
+  router.add('POST', '/api/projects/:id/domains', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id, { write: true });
+    const name = String(ctx.body.name || '').trim();
+    if (!name) fail(400, 'Nom de domaine obligatoire.');
+    await run('INSERT INTO domains (org_id, project_id, name, decider_id) VALUES (?,?,?,?)', c.project.org_id, c.project.id, name.slice(0, 40), await checkMemberOfProject(c.project, ctx.body.decider_id));
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+  router.add('PATCH', '/api/domains/:id', async (ctx) => {
+    const c = await requireChild(ctx, 'domains', ctx.params.id, { write: true });
+    if (ctx.body.name !== undefined) { const n = String(ctx.body.name).trim(); if (!n) fail(400, 'Nom obligatoire.'); await run('UPDATE domains SET name = ? WHERE id = ?', n.slice(0, 40), c.row.id); }
+    if (ctx.body.decider_id !== undefined) await run('UPDATE domains SET decider_id = ? WHERE id = ?', await checkMemberOfProject(c.project, ctx.body.decider_id), c.row.id);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+  router.add('DELETE', '/api/domains/:id', async (ctx) => {
+    const c = await requireChild(ctx, 'domains', ctx.params.id, { write: true });
+    await run('UPDATE tickets SET domain_id = NULL WHERE domain_id = ?', c.row.id);
+    await run('DELETE FROM domains WHERE id = ?', c.row.id);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+  router.add('POST', '/api/projects/:id/types', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id, { write: true });
+    const name = String(ctx.body.name || '').trim();
+    if (!name) fail(400, 'Nom de type obligatoire.');
+    await run('INSERT INTO ticket_types (org_id, project_id, name) VALUES (?,?,?)', c.project.org_id, c.project.id, name.slice(0, 40));
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+  router.add('PATCH', '/api/types/:id', async (ctx) => {
+    const c = await requireChild(ctx, 'ticket_types', ctx.params.id, { write: true });
+    const n = String(ctx.body.name || '').trim(); if (!n) fail(400, 'Nom obligatoire.');
+    await run('UPDATE ticket_types SET name = ? WHERE id = ?', n.slice(0, 40), c.row.id);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+  router.add('DELETE', '/api/types/:id', async (ctx) => {
+    const c = await requireChild(ctx, 'ticket_types', ctx.params.id, { write: true });
+    await run('UPDATE tickets SET type_id = NULL WHERE type_id = ?', c.row.id);
+    await run('DELETE FROM ticket_types WHERE id = ?', c.row.id);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+
+  // ===================================================================
+  // TICKETS
+  // ===================================================================
+  async function validateTicketFields(project, b, partial) {
+    const out = {};
+    if (!partial || b.title !== undefined) {
+      const t = String(b.title ?? '').trim();
+      if (!t) fail(400, 'Le titre est obligatoire.');
+      if (t.length > 160) fail(400, 'Le titre ne doit pas dépasser 160 caractères.');
+      out.title = t;
+    }
+    const ref = async (key, table) => {
+      if (b[key] === undefined) return;
+      if (b[key] === null || b[key] === '') { out[key] = null; return; }
+      if (!await one(`SELECT 1 FROM ${table} WHERE id = ? AND project_id = ?`, Number(b[key]), project.id)) fail(400, 'Valeur inconnue pour ce projet.');
+      out[key] = Number(b[key]);
+    };
+    await ref('domain_id', 'domains'); await ref('type_id', 'ticket_types'); await ref('column_id', 'columns');
+    if (b.size !== undefined) { if (b.size && !['S', 'M', 'L'].includes(b.size)) fail(400, 'Taille : S, M ou L.'); out.size = b.size || null; }
+    if (b.assignee_id !== undefined) out.assignee_id = await checkMemberOfProject(project, b.assignee_id);
+    if (b.notes !== undefined) out.notes = String(b.notes).slice(0, 10000);
+    return out;
+  }
+  async function notifyAssignment(ticket, assigneeId, by, project) {
+    if (!assigneeId || assigneeId === by.id) return;
+    const u = await one('SELECT * FROM users WHERE id = ?', assigneeId);
+    if (u && u.notif_assign) await sendMail(u.email, `Ticket assigné : ${ticket.title}`, `${by.name} vous a assigné « ${ticket.title} » dans le projet « ${project.name} ».\n${baseUrl}/projets/${project.id}?ticket=${ticket.id}`);
+  }
+  async function wipWarnings(project, assigneeId, columnId) {
+    const warnings = [];
+    const col = await one('SELECT * FROM columns WHERE id = ?', columnId);
+    if (col && col.wip_limit) {
+      const n = (await one('SELECT COUNT(*) n FROM tickets WHERE column_id = ? AND deleted_at IS NULL', columnId)).n;
+      if (n > col.wip_limit) warnings.push(`La colonne « ${col.name} » dépasse sa limite (${n}/${col.wip_limit}).`);
+    }
+    if (col && col.is_wip && assigneeId) {
+      const n = (await one('SELECT COUNT(*) n FROM tickets t JOIN columns c ON c.id = t.column_id WHERE t.project_id = ? AND t.assignee_id = ? AND c.is_wip = 1 AND t.deleted_at IS NULL', project.id, assigneeId)).n;
+      if (n > project.wip_per_person) {
+        const who = (await one('SELECT name FROM users WHERE id = ?', assigneeId)).name;
+        warnings.push(`${who} a ${n} tickets en cours (limite ${project.wip_per_person}) : mieux vaut en finir un avant d'en commencer un autre.`);
+      }
+    }
+    return warnings;
+  }
+
+  router.add('POST', '/api/projects/:id/tickets', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id, { write: true });
+    const p = c.project;
+    const b = ctx.body;
+    // Saisie rapide : une liste de titres, un ticket par ligne.
+    const titles = Array.isArray(b.titles) ? b.titles.map((t) => String(t).trim()).filter(Boolean) : [b.title];
+    if (titles.length > 200) fail(400, '200 tickets maximum par saisie.');
+    const base = await validateTicketFields(p, { ...b, title: titles[0] }, false);
+    for (const t of titles) await validateTicketFields(p, { title: t }, true);
+    const columnId = base.column_id || (await one('SELECT id FROM columns WHERE project_id = ? AND folded = 0 ORDER BY position LIMIT 1', p.id)).id;
+    const col = await one('SELECT * FROM columns WHERE id = ?', columnId);
+    const ids = await tx(async () => {
+      const created = [];
+      for (const title of titles) {
+      const pos = (await one('SELECT COALESCE(MAX(position), 0) + 1 p FROM tickets WHERE column_id = ?', columnId)).p;
+      const r = await run('INSERT INTO tickets (org_id, project_id, column_id, title, domain_id, type_id, size, assignee_id, author_id, notes, position, done_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+        p.org_id, p.id, columnId, title, base.domain_id ?? null, base.type_id ?? null, base.size ?? null, base.assignee_id ?? null, c.user.id, base.notes ?? '', pos, col.is_done ? new Date(now()).toISOString() : null);
+      const id = Number(r.lastInsertRowid);
+      await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', p.org_id, id, c.user.id, 'création', null, title);
+      created.push(id);
+      }
+      return created;
+    });
+    if (base.assignee_id) await notifyAssignment({ id: ids[0], title: titles[0] }, base.assignee_id, c.user, p);
+    broadcast(p.id, { type: 'changed', by: c.user.id });
+    return { ids, warnings: base.assignee_id ? await wipWarnings(p, base.assignee_id, columnId) : [] };
+  });
+
+  const FIELD_LABELS = { title: 'titre', domain_id: 'domaine', type_id: 'type', size: 'taille', assignee_id: 'responsable', notes: 'notes', column_id: 'colonne' };
+  async function displayValue(field, v) {
+    if (v === null || v === undefined || v === '') return null;
+    const lookup = { domain_id: 'domains', type_id: 'ticket_types', column_id: 'columns', assignee_id: 'users' }[field];
+    if (lookup) return (await one(`SELECT name FROM ${lookup} WHERE id = ?`, v))?.name ?? String(v);
+    return String(v);
+  }
+
+  router.add('PATCH', '/api/tickets/:id', async (ctx) => {
+    const c = await requireChild(ctx, 'tickets', ctx.params.id, { write: true });
+    const t = c.row; const p = c.project;
+    if (t.deleted_at) fail(404, 'Ticket supprimé.');
+    const changes = await validateTicketFields(p, ctx.body, true);
+    const targetCol = changes.column_id ?? t.column_id;
+    await tx(async () => {
+      for (const [field, value] of Object.entries(changes)) {
+        if (value === t[field]) continue;
+        await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', p.org_id, t.id, c.user.id, FIELD_LABELS[field], await displayValue(field, t[field]), await displayValue(field, value));
+        await run(`UPDATE tickets SET ${field} = ? WHERE id = ?`, value, t.id);
+      }
+      // Date de passage en « Fait » : posée à l'entrée, effacée si le ticket revient en arrière.
+      if (changes.column_id !== undefined && changes.column_id !== t.column_id) {
+        const isDone = (await one('SELECT is_done FROM columns WHERE id = ?', targetCol)).is_done;
+        await run('UPDATE tickets SET done_at = ? WHERE id = ?', isDone ? new Date(now()).toISOString() : null, t.id);
+      }
+      // Position : index dans la colonne cible, puis renumérotation.
+      if (ctx.body.index !== undefined || changes.column_id !== undefined) {
+        const others = (await all('SELECT id FROM tickets WHERE column_id = ? AND id != ? AND deleted_at IS NULL ORDER BY position', targetCol, t.id)).map((r) => r.id);
+        const idx = Math.max(0, Math.min(others.length, ctx.body.index === undefined ? others.length : Number(ctx.body.index)));
+        others.splice(idx, 0, t.id);
+        for (const [i, id] of others.entries()) await run('UPDATE tickets SET position = ? WHERE id = ?', i + 1, id);
+      }
+    });
+    if (changes.assignee_id !== undefined && changes.assignee_id !== t.assignee_id) await notifyAssignment(t, changes.assignee_id, c.user, p);
+    broadcast(p.id, { type: 'changed', by: c.user.id, ticket: t.id });
+    const fresh = await one('SELECT * FROM tickets WHERE id = ?', t.id);
+    return { ticket: fresh, warnings: await wipWarnings(p, fresh.assignee_id, fresh.column_id) };
+  });
+
+  // Suppression : admin = tous ; collaborateur = seulement ceux dont il est l'auteur (RG-04 inclus).
+  function canDelete(c, authorId) { return c.isAdmin || authorId === c.user.id; }
+  router.add('DELETE', '/api/tickets/:id', async (ctx) => {
+    const c = await requireChild(ctx, 'tickets', ctx.params.id, { write: true });
+    if (c.row.deleted_at) fail(404, 'Ticket déjà supprimé.');
+    if (!canDelete(c, c.row.author_id)) fail(403, 'Vous ne pouvez supprimer que les tickets que vous avez créés.');
+    await run('UPDATE tickets SET deleted_at = ? WHERE id = ?', now(), c.row.id);
+    await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', c.project.org_id, c.row.id, c.user.id, 'suppression', c.row.title, null);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+  router.add('POST', '/api/tickets/:id/restore', async (ctx) => {
+    const c = await requireChild(ctx, 'tickets', ctx.params.id, { write: true });
+    if (!c.row.deleted_at || now() - c.row.deleted_at > UNDO_GRACE_MS) fail(409, "Trop tard pour annuler la suppression.");
+    if (!canDelete(c, c.row.author_id)) fail(403, 'Action non autorisée.');
+    await run('UPDATE tickets SET deleted_at = NULL WHERE id = ?', c.row.id);
+    await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', c.project.org_id, c.row.id, c.user.id, 'restauration', null, c.row.title);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+
+  router.add('GET', '/api/tickets/:id/history', async (ctx) => {
+    const c = await requireChild(ctx, 'tickets', ctx.params.id);
+    const author = await one('SELECT name FROM users WHERE id = ?', c.row.author_id);
+    return {
+      author: author ? author.name : 'Utilisateur supprimé',
+      entries: await all('SELECT h.*, u.name AS user_name FROM history h LEFT JOIN users u ON u.id = h.user_id WHERE h.ticket_id = ? AND h.org_id = ? ORDER BY h.id DESC', c.row.id, c.project.org_id),
+    };
+  });
+
+  // ===================================================================
+  // DÉCISIONS
+  // ===================================================================
+  router.add('GET', '/api/projects/:id/decisions', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id);
+    const search = `%${(ctx.query.get('q') || '').trim()}%`;
+    const rows = await all(`SELECT d.*, u.name AS decider_name, a.name AS author_name FROM decisions d LEFT JOIN users u ON u.id = d.decider_id LEFT JOIN users a ON a.id = d.author_id
+      WHERE d.project_id = ? AND d.org_id = ? AND d.deleted_at IS NULL AND (d.text ILIKE ? OR d.reason ILIKE ?) ORDER BY d.decided_at DESC, d.id DESC`, c.project.id, c.project.org_id, search, search);
+    return { decisions: rows.map((d) => ({ ...d, can_delete: canDelete(c, d.author_id) })) };
+  });
+  router.add('POST', '/api/projects/:id/decisions', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id, { write: true });
+    const text = String(ctx.body.text || '').trim();
+    if (!text) fail(400, 'Décrivez la décision.');
+    const date = ctx.body.decided_at || D.todayIso(new Date(now()));
+    if (!validDate(date)) fail(400, 'Date invalide.');
+    await run('INSERT INTO decisions (org_id, project_id, text, reason, decider_id, author_id, decided_at) VALUES (?,?,?,?,?,?,?)',
+      c.project.org_id, c.project.id, text.slice(0, 1000), String(ctx.body.reason || '').slice(0, 2000), await checkMemberOfProject(c.project, ctx.body.decider_id), c.user.id, date);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id, what: 'decisions' });
+    return { ok: true };
+  });
+  router.add('DELETE', '/api/decisions/:id', async (ctx) => {
+    const c = await requireChild(ctx, 'decisions', ctx.params.id, { write: true });
+    if (!canDelete(c, c.row.author_id)) fail(403, 'Vous ne pouvez supprimer que les décisions que vous avez notées.');
+    await run('UPDATE decisions SET deleted_at = ? WHERE id = ?', now(), c.row.id);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id, what: 'decisions' });
+    return { ok: true };
+  });
+
+  // ===================================================================
+  // TEMPS RÉEL (Server-Sent Events) + présence
+  // ===================================================================
+  router.add('GET', '/api/projects/:id/events', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id);
+    const pid = c.project.id;
+    ctx.res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    ctx.res.write('retry: 2000\n\n');
+    const client = { res: ctx.res, userId: c.user.id };
+    if (!streams.has(pid)) streams.set(pid, new Set());
+    streams.get(pid).add(client);
+    presence(pid);
+    const ping = setInterval(() => ctx.res.write(': ping\n\n'), 25000);
+    ctx.req.on('close', () => { clearInterval(ping); streams.get(pid)?.delete(client); presence(pid); });
+    return undefined;
+  });
+
+  // ===================================================================
+  // NOTIFICATIONS : résumé quotidien (à lancer chaque matin par une tâche planifiée)
+  // ===================================================================
+  async function dailyDigest() {
+    const users = await all('SELECT * FROM users WHERE notif_daily = 1');
+    let sent = 0;
+    for (const u of users) {
+      const rows = await all(`SELECT t.title, p.name AS project, c.name AS col FROM tickets t JOIN projects p ON p.id = t.project_id JOIN columns c ON c.id = t.column_id JOIN members m ON m.org_id = t.org_id AND m.user_id = ?
+        WHERE t.assignee_id = ? AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND p.archived = 0 AND c.is_done = 0 AND c.in_scope = 1 ORDER BY p.name`, u.id, u.id);
+      if (!rows.length) continue;
+      await sendMail(u.email, 'Votre résumé du jour', `Bonjour ${u.name},\n\nVos tickets ouverts :\n${rows.map((r) => `- [${r.project}] ${r.title} (${r.col})`).join('\n')}\n\nBonne journée !`);
+      sent++;
+    }
+    return sent;
+  }
+
+  // ===================================================================
+  // OUTILS DE DÉVELOPPEMENT (désactivés en production)
+  // ===================================================================
+  if (dev) {
+    router.add('GET', '/api/dev/mails', async () => ({ mails: await all('SELECT * FROM mails ORDER BY id DESC LIMIT 50') }));
+    router.add('POST', '/api/dev/expire-trial', async (ctx) => { const c = await requireOrg(ctx); await run('UPDATE orgs SET trial_ends_at = ? WHERE id = ?', now() - 1000, c.org.id); return { ok: true }; });
+    router.add('POST', '/api/dev/daily-digest', async () => ({ sent: await dailyDigest() }));
+  }
+
+  // ===================================================================
+  // SERVEUR
+  // ===================================================================
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://local');
+    const pathname = url.pathname;
+    if (!pathname.startsWith('/api/')) return serveStatic(publicDir, req, res, pathname);
+    try {
+      const m = router.match(req.method, pathname);
+      if (!m) fail(404, 'Route inconnue.');
+      for (const k of ['id', 'userId']) if (k in m.params && !/^\d{1,9}$/.test(m.params[k])) fail(404, 'Élément introuvable.');
+      // Protection CSRF : toute écriture doit venir de notre interface (en-tête personnalisé + JSON).
+      if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'capj') fail(403, 'Requête refusée.');
+      const s = await getSessionUser(req);
+      const ctx = { req, res, params: m.params, query: url.searchParams, user: s?.user || null, sid: s?.sid, body: req.method === 'GET' ? {} : await readJson(req) };
+      const result = await m.handler(ctx);
+      if (result !== undefined) sendJson(res, 200, result);
+    } catch (e) {
+      if (e instanceof HttpError) return sendJson(res, e.status, { error: e.message, ...(e.extra || {}) });
+      console.error(e);
+      sendJson(res, 500, { error: 'Erreur interne. Réessayez dans un instant.' });
+    }
+  });
+
+  const timer = setInterval(() => purgeTrash().catch((e) => console.error('Purge corbeille :', e)), 6 * 3600 * 1000);
+  timer.unref();
+  server.on('close', () => { clearInterval(timer); for (const set of streams.values()) for (const c of set) c.res.end(); db.close().catch(() => {}); });
+
+  return { server, db, purgeTrash, dailyDigest };
+}
+
+module.exports = { createApp };
+
+if (require.main === module) {
+  const port = Number(process.env.PORT) || 3000;
+  const { server, db } = createApp({ secureCookies: process.env.NODE_ENV === 'production' });
+  db.migrate() // crée les tables manquantes (idempotent)
+    .then(() => server.listen(port, () => console.log(`CapJ démarré sur http://localhost:${port}`)))
+    .catch((e) => { console.error('Connexion à PostgreSQL impossible :', e.message); process.exit(1); });
+}

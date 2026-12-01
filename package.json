@@ -1,0 +1,18 @@
+{
+  "name": "capj",
+  "version": "0.2.0",
+  "private": true,
+  "description": "CapJ – SaaS de gestion de projet agile pour petites structures (MVP)",
+  "main": "server/app.js",
+  "engines": { "node": ">=22.9" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/app.js",
+    "db:setup": "powershell -ExecutionPolicy Bypass -File scripts/setup-db.ps1",
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
+    "test": "node --env-file-if-exists=.env --test --test-concurrency=1 test/api.test.js"
+  },
+  "dependencies": {
+    "pg": "^8.13.0"
+  },
+  "license": "UNLICENSED"
+}

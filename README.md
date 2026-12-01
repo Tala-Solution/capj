@@ -1,0 +1,80 @@
+# CapJ – MVP
+
+SaaS de gestion de projet agile pour petites structures : **« Une date, un tableau, des décisions notées. »**
+Implémentation du « Cahier des charges – SaaS de gestion de projet agile » (1er décembre 2026).
+
+## Démarrer (Windows, PostgreSQL local)
+
+Prérequis : Node.js 22.9 ou plus récent, PostgreSQL (16 ou 17) installé.
+
+```powershell
+npm install              # installe le pilote PostgreSQL (pg)
+npm run db:setup         # crée le rôle capj, les bases capj et capj_test, et le fichier .env
+                         # (psql demande le mot de passe du super-utilisateur postgres)
+npm run db:migrate       # crée les tables
+npm test                 # 16 tests d'acceptation, sur la base capj_test (vidée à chaque lancement)
+npm start                # http://localhost:3000
+```
+
+Le fichier `.env` contient le mot de passe de la base : il reste sur votre PC et n'est jamais envoyé sur GitHub (`.gitignore`).
+Sur un autre système, copiez `.env.example` en `.env` et lancez `db/create-db.sql` avec `psql -U postgres -v pw=... -f db/create-db.sql`.
+
+En développement, les e-mails ne partent pas :
+ils s'affichent dans la console et dans le menu **E-mails (dév.)**. C'est là que vous trouverez le lien de confirmation de l'adresse et les invitations.
+Cette page permet aussi de simuler la fin de l'essai et d'envoyer le résumé quotidien.
+
+Paiement de démonstration : carte `4242 4242 4242 4242` (acceptée), `4000 0000 0000 0002` (refusée).
+
+## Ce qui est couvert (périmètre MVP, section 3)
+
+| Fonction | État |
+|---|---|
+| Inscription, connexion, mot de passe oublié (lien 1 h, usage unique), vérification de l'e-mail | ✅ |
+| Organisations, plusieurs projets, changement d'organisation | ✅ |
+| Rôles admin / collaborateur, invitations par e-mail (7 jours, renvoi, annulation) | ✅ |
+| Kanban : glisser-déposer, bouton « étape suivante », clavier, colonnes Plus tard / Parking repliées | ✅ |
+| Limite « en cours » par personne et par colonne : alerte, jamais de blocage | ✅ |
+| Tickets : titre (160 car.), domaine, type, taille, responsable, notes, saisie rapide multiligne | ✅ |
+| Date « Fait » automatique (effacée si retour arrière), historique complet du ticket | ✅ |
+| Compte à rebours, jours ouvrés (jours fériés français exclus), courbe d'avancement + bandeau d'alerte | ✅ |
+| Journal des décisions (recherche), règles du jeu modifiables, décideur par domaine | ✅ |
+| Modèles (Vierge, Logiciel, Lancement, Événement, Marketing), duplication de structure, archivage | ✅ |
+| Temps réel (< 2 s) et indicateur de présence | ✅ (SSE) |
+| E-mails : invitation, ticket assigné, résumé quotidien, préférences par utilisateur | ✅ (boîte simulée) |
+| Abonnement : essai 30 j, offres, annuel = 2 mois offerts, factures, lecture seule en fin d'essai | ✅ (paiement simulé) |
+| Filtres mémorisés, annulation 5 s (déplacement, suppression), thèmes clair / sombre / auto | ✅ |
+| RGPD : export JSON de l'organisation, suppression définitive, corbeille projets 30 jours | ✅ |
+
+Les règles RG-01 à RG-07 sont appliquées **côté serveur** et couvertes par les tests (`test/api.test.js`).
+
+## Avant la mise en production (à brancher)
+
+1. **Paiement** : remplacer `POST /api/org/billing/subscribe` par Stripe Checkout + webhooks (TVA, prorata, vraies factures).
+2. **E-mails** : remplacer `sendMail()` (`server/app.js`) par un prestataire transactionnel hébergé en UE.
+3. **Connexion Google** : prévue au cahier des charges, non incluse (elle demande un compte Google Cloud et une configuration OAuth).
+4. **Base de données** : PostgreSQL (schéma dans `db/schema.sql`). Pour la production, une base managée hébergée dans l'UE ; ajouter l'isolation au niveau de la base (row-level security) en plus des contrôles du serveur.
+5. **Hébergement UE** en HTTPS (Scaleway, OVHcloud, Clever Cloud), avec `NODE_ENV=production` et `APP_URL=https://…`. Ajouter une sauvegarde quotidienne et une alerte de disponibilité.
+6. **Tâches planifiées** : le résumé quotidien (`dailyDigest`) et la purge de la corbeille (déjà automatique toutes les 6 h).
+7. **Pages légales** : mentions légales, CGV/CGU, politique de confidentialité, DPA, registre des sous-traitants. Elles sont à faire relire par un juriste.
+
+## Choix faits sur les questions ouvertes (section 12)
+
+- Un utilisateur **peut appartenir à plusieurs organisations** (sélecteur dans la barre du haut).
+- **Pas de rôle « lecteur »** au MVP.
+- Le **collaborateur peut créer des projets**, conformément au tableau des droits.
+- Mots de passe hachés en **scrypt** (natif Node, équivalent à bcrypt/Argon2), car aucune bibliothèque externe n'est utilisée.
+
+## Structure
+
+```
+server/app.js      API REST, droits, temps réel (SSE)
+server/domain.js   offres, modèles, jours ouvrés et fériés, courbe d'avancement
+server/db.js       accès PostgreSQL (requêtes, transactions)
+db/schema.sql      schéma des tables
+db/create-db.sql   création du rôle et des bases
+scripts/           setup-db.ps1 (Windows), migrate.js
+server/http.js     routeur, cookies, en-têtes de sécurité
+public/            interface (HTML/CSS/JS natif, sans build)
+test/api.test.js   tests d'acceptation
+test/e2e-ui.js     parcours navigateur (Playwright, facultatif)
+```

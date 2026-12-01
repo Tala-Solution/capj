@@ -1,0 +1,184 @@
+-- CapJ – schéma PostgreSQL.
+-- Chaque table métier porte org_id : toutes les requêtes filtrent dessus (isolation des clients).
+-- Horodatages « techniques » (expirations, corbeille) en millisecondes (BIGINT) ; dates métier en DATE / TIMESTAMPTZ.
+
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  email_verified INTEGER NOT NULL DEFAULT 0,
+  verify_token TEXT,
+  theme TEXT NOT NULL DEFAULT 'auto',          -- clair / sombre / auto
+  notif_assign INTEGER NOT NULL DEFAULT 1,
+  notif_daily INTEGER NOT NULL DEFAULT 0,
+  current_org_id INTEGER,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  last_seen BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS login_attempts (
+  email TEXT PRIMARY KEY,
+  failures INTEGER NOT NULL DEFAULT 0,
+  locked_until BIGINT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS reset_tokens (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at BIGINT NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS orgs (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  logo TEXT,
+  plan TEXT NOT NULL DEFAULT 'essai',           -- essai | demarrage | equipe | structure
+  billing_cycle TEXT NOT NULL DEFAULT 'mensuel',
+  sub_status TEXT NOT NULL DEFAULT 'trial',     -- trial | active
+  trial_ends_at BIGINT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS members (
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('admin','collaborateur')),
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_access TIMESTAMPTZ,
+  PRIMARY KEY (org_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS invitations (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  email TEXT NOT NULL,
+  role TEXT NOT NULL,
+  token TEXT NOT NULL UNIQUE,
+  expires_at BIGINT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',       -- pending | accepted | cancelled
+  created_by INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  start_date DATE NOT NULL,
+  target_date DATE NOT NULL,
+  workdays TEXT NOT NULL DEFAULT '1,2,3,4,5',   -- 1 = lundi … 7 = dimanche
+  exclude_holidays INTEGER NOT NULL DEFAULT 1,
+  wip_per_person INTEGER NOT NULL DEFAULT 2,
+  rules TEXT NOT NULL DEFAULT '',
+  archived INTEGER NOT NULL DEFAULT 0,
+  deleted_at BIGINT,                            -- corbeille 30 jours
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS columns (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  wip_limit INTEGER,
+  in_scope INTEGER NOT NULL DEFAULT 1,
+  is_done INTEGER NOT NULL DEFAULT 0,
+  is_wip INTEGER NOT NULL DEFAULT 0,
+  folded INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS domains (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  decider_id INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS ticket_types (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tickets (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  column_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  domain_id INTEGER,
+  type_id INTEGER,
+  size TEXT CHECK (size IN ('S','M','L')),
+  assignee_id INTEGER,
+  author_id INTEGER NOT NULL,                   -- ne change jamais
+  notes TEXT NOT NULL DEFAULT '',
+  position DOUBLE PRECISION NOT NULL,
+  done_at TIMESTAMPTZ,
+  deleted_at BIGINT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS history (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  ticket_id INTEGER NOT NULL,
+  user_id INTEGER,
+  field TEXT NOT NULL,
+  old_value TEXT,
+  new_value TEXT,
+  at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS decisions (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  decider_id INTEGER,
+  author_id INTEGER NOT NULL,
+  decided_at DATE NOT NULL,
+  deleted_at BIGINT
+);
+
+CREATE TABLE IF NOT EXISTS user_filters (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  data TEXT NOT NULL,
+  PRIMARY KEY (user_id, project_id)
+);
+
+CREATE TABLE IF NOT EXISTS invoices (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  number TEXT NOT NULL,
+  plan TEXT NOT NULL,
+  cycle TEXT NOT NULL,
+  amount_ht NUMERIC(10,2) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS mails (
+  id SERIAL PRIMARY KEY,
+  to_email TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_tickets_project ON tickets(project_id, org_id);
+CREATE INDEX IF NOT EXISTS idx_tickets_column ON tickets(column_id);
+CREATE INDEX IF NOT EXISTS idx_history_ticket ON history(ticket_id, org_id);
+CREATE INDEX IF NOT EXISTS idx_projects_org ON projects(org_id);
+CREATE INDEX IF NOT EXISTS idx_members_user ON members(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
