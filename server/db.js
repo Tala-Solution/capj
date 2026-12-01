@@ -16,6 +16,14 @@ pg.types.setTypeParser(1184, (v) => new Date(v).toISOString());     // TIMESTAMP
 
 const SCHEMA = fs.readFileSync(path.join(__dirname, '..', 'db', 'schema.sql'), 'utf8');
 
+// Modifications ponctuelles des données : chacune ne s'exécute qu'une fois par base
+// (son nom est noté dans la table schema_migrations).
+const MIGRATIONS = [
+  ['2026-12-01-theme-clair-par-defaut', `
+    ALTER TABLE users ALTER COLUMN theme SET DEFAULT 'clair';
+    UPDATE users SET theme = 'clair' WHERE theme = 'auto';`],
+];
+
 function toPg(sql) { let i = 0; return sql.replace(/\?/g, () => `$${++i}`); }
 
 function openDb(connectionString) {
@@ -47,14 +55,25 @@ function openDb(connectionString) {
         throw e;
       } finally { client.release(); }
     },
-    async migrate() { await pool.query(SCHEMA); },
+    async migrate() {
+      await pool.query(SCHEMA);
+      await pool.query('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())');
+      for (const [name, sql] of MIGRATIONS) {
+        await db.tx(async () => {
+          const done = await db.one('SELECT 1 AS ok FROM schema_migrations WHERE name = ?', name);
+          if (done) return;
+          await exec(sql);
+          await exec('INSERT INTO schema_migrations (name) VALUES (?)', [name]);
+        });
+      }
+    },
     // Tests uniquement : vide toutes les tables.
     async reset() {
       await pool.query(`DO $$ DECLARE t text; BEGIN
         FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = current_schema() LOOP
           EXECUTE format('DROP TABLE IF EXISTS %I CASCADE', t);
         END LOOP; END $$;`);
-      await pool.query(SCHEMA);
+      await db.migrate();
     },
     close() { return pool.end(); },
   };

@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   email_verified INTEGER NOT NULL DEFAULT 0,
   verify_token TEXT,
-  theme TEXT NOT NULL DEFAULT 'auto',          -- clair / sombre / auto
+  theme TEXT NOT NULL DEFAULT 'clair',         -- clair / sombre / auto (clair par défaut)
   notif_assign INTEGER NOT NULL DEFAULT 1,
   notif_daily INTEGER NOT NULL DEFAULT 0,
   current_org_id INTEGER,

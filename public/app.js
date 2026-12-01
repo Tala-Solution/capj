@@ -110,7 +110,8 @@ function modal(title, body) {
 const state = { me: null, org: null, orgs: [], dev: false };
 let cleanup = []; // fonctions à appeler en quittant une page (flux temps réel…)
 
-function applyTheme() { document.documentElement.dataset.theme = state.me?.theme || 'auto'; }
+// Thème clair par défaut (pages publiques comprises) ; l'utilisateur peut choisir sombre ou automatique dans son profil.
+function applyTheme() { document.documentElement.dataset.theme = state.me?.theme || 'clair'; }
 
 async function loadMe() {
   const r = await api('GET', '/api/me');
@@ -829,7 +830,7 @@ function viewProfile() {
     h('div', { class: 'card' }, form({}, [
       field('Nom', input('name', { value: u.name })),
       field('E-mail', input('email', { value: u.email, disabled: true })),
-      field('Thème', h('select', { id: nid(), name: 'theme' }, [['auto', 'Automatique'], ['clair', 'Clair'], ['sombre', 'Sombre']].map(([v, l]) => h('option', { value: v, selected: u.theme === v }, l)))),
+      field('Thème', h('select', { id: nid(), name: 'theme' }, [['clair', 'Clair'], ['sombre', 'Sombre'], ['auto', 'Automatique (selon l\'ordinateur)']].map(([v, l]) => h('option', { value: v, selected: u.theme === v }, l)))),
       field('Langue', h('select', { id: nid(), disabled: true }, h('option', {}, 'Français'))),
       h('h3', {}, 'E-mails'),
       h('label', { class: 'check field' }, h('input', { type: 'checkbox', name: 'notif_assign', checked: u.notif_assign }), 'Quand un ticket m\'est assigné'),
