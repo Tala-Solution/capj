@@ -1,14 +1,40 @@
 // CapJ – serveur de l'application (API REST + temps réel SSE + fichiers statiques).
 // Toutes les règles de droits sont vérifiées ici, côté serveur (RG-05).
-'use strict';
-const http = require('node:http');
-const crypto = require('node:crypto');
-const path = require('node:path');
-const fs = require('node:fs');
-const { openDb } = require('./db');
-const { createMailer } = require('./mailer');
-const D = require('./domain');
-const { fail, HttpError, Router, readJson, parseCookies, sendJson, serveStatic, SECURITY_HEADERS } = require('./http');
+import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { openDb, type Param } from './db.ts';
+import { createMailer, type Mailer } from './mailer.ts';
+import * as D from './domain.ts';
+import { fail, HttpError, Router, readJson, parseCookies, sendJson, serveStatic, SECURITY_HEADERS } from './http.ts';
+import type {
+  Body, ColumnRow, Ctx, DecisionRow, DomainRow, FeedbackRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
+  InvoiceRow, LoginAttemptRow, ResetTokenRow, Role, SessionRow, TicketRow, UserRow,
+} from './types.ts';
+
+export interface AppOptions {
+  dev?: boolean;
+  quiet?: boolean;
+  baseUrl?: string;
+  now?: () => number;
+  databaseUrl?: string;
+  publicDir?: string;
+  secureCookies?: boolean;
+  productAdmins?: string[];
+  feedbackEmail?: string;
+  mailer?: Mailer | null; // null : aucun envoi réel (tests)
+}
+// Contexte d'une requête après vérification des droits.
+interface OrgCtx { user: UserRow; org: OrgRow; role: Role; isAdmin: boolean }
+interface ProjectCtx extends OrgCtx { project: ProjectRow }
+type SseClient = { res: ServerResponse; userId: number };
+// Champs modifiables d'un ticket, après validation.
+interface TicketChanges {
+  title?: string; domain_id?: number | null; type_id?: number | null; column_id?: number | null;
+  size?: 'S' | 'M' | 'L' | null; assignee_id?: number | null; notes?: string;
+}
 
 const DAY = 86400000;
 const SESSION_IDLE_MS = 30 * DAY;         // session expirée après 30 jours d'inactivité
@@ -19,38 +45,40 @@ const INVITE_TTL_MS = 7 * DAY;            // invitation : 7 jours
 const UNDO_GRACE_MS = 60 * 1000;          // restauration après suppression (l'interface propose 5 s)
 const TRASH_MS = 30 * DAY;                // corbeille des projets
 
-function createApp(opts = {}) {
+export function createApp(opts: AppOptions = {}) {
   const dev = opts.dev ?? process.env.NODE_ENV !== 'production';
   const baseUrl = opts.baseUrl || process.env.APP_URL || 'http://localhost:3000';
   const now = opts.now || (() => Date.now());
   // Équipe produit (accès à tous les retours) et adresse qui reçoit les nouveaux retours.
   const productAdmins = (opts.productAdmins ?? String(process.env.ADMIN_PRODUIT_EMAILS || '').split(','))
-    .map((e) => e.trim().toLowerCase()).filter(Boolean);
+    .map((e: string) => e.trim().toLowerCase()).filter(Boolean);
   const feedbackEmail = opts.feedbackEmail ?? process.env.RETOURS_EMAIL ?? '';
   const db = openDb(opts.databaseUrl || process.env.DATABASE_URL);
   // Interface React compilée par Vite (« npm run build » ou « npm run dev »).
-  const publicDir = opts.publicDir || path.join(__dirname, '..', 'dist');
+  const publicDir = opts.publicDir || path.join(import.meta.dirname, '..', 'dist');
   const router = new Router();
 
-  // ---------- Accès base (PostgreSQL, voir server/db.js) ----------
+  // ---------- Accès base (PostgreSQL, voir server/db.ts) ----------
   const { one, all, run, tx } = db;
+  // Nombre renvoyé par une requête « SELECT COUNT(*) n … ».
+  const count = async (sql: string, ...params: Param[]): Promise<number> => Number((await one<{ n: number }>(sql, ...params))?.n ?? 0);
   const token = (n = 32) => crypto.randomBytes(n).toString('base64url');
 
   // ---------- Mots de passe (scrypt, sel aléatoire, comparaison à temps constant) ----------
-  function hashPassword(pw) {
+  function hashPassword(pw: string): string {
     const salt = crypto.randomBytes(16);
     const hash = crypto.scryptSync(pw, salt, 64, { N: 16384, r: 8, p: 1 });
     return `scrypt$${salt.toString('base64')}$${hash.toString('base64')}`;
   }
-  function checkPassword(pw, stored) {
+  function checkPassword(pw: string, stored: string): boolean {
     const [, s, h] = String(stored).split('$');
     if (!s || !h) return false;
     const hash = crypto.scryptSync(pw, Buffer.from(s, 'base64'), 64, { N: 16384, r: 8, p: 1 });
     return crypto.timingSafeEqual(hash, Buffer.from(h, 'base64'));
   }
-  const validEmail = (e) => typeof e === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200;
-  const normEmail = (e) => String(e || '').trim().toLowerCase();
-  function validPassword(pw) {
+  const validEmail = (e: unknown): e is string => typeof e === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200;
+  const normEmail = (e: unknown): string => String(e || '').trim().toLowerCase();
+  function validPassword(pw: unknown): asserts pw is string {
     if (typeof pw !== 'string' || pw.length < 8) fail(400, 'Le mot de passe doit contenir au moins 8 caractères.');
   }
 
@@ -58,7 +86,7 @@ function createApp(opts = {}) {
   // Envoi réel par SMTP si configuré dans .env (voir server/mailer.js) ; opts.mailer = null le coupe (tests).
   // En développement, chaque e-mail est aussi gardé dans la boîte « E-mails (dév.) ».
   const mailer = opts.mailer !== undefined ? opts.mailer : createMailer();
-  async function sendMail(to, subject, body) {
+  async function sendMail(to: string, subject: string, body: string): Promise<void> {
     if (dev) await run('INSERT INTO mails (to_email, subject, body) VALUES (?,?,?)', to, subject, body);
     if (dev && !opts.quiet) console.log(`\n📧 À : ${to}\n   Objet : ${subject}\n   ${body.split('\n').join('\n   ')}\n`);
     if (mailer) {
@@ -70,68 +98,75 @@ function createApp(opts = {}) {
   }
 
   // ---------- Temps réel : abonnés SSE par projet ----------
-  const streams = new Map(); // projectId -> Set<{res, userId}>
-  function broadcast(projectId, event) {
+  const streams = new Map<number, Set<SseClient>>(); // projectId -> abonnés
+  function broadcast(projectId: number, event: Record<string, unknown>): void {
     const set = streams.get(Number(projectId));
     if (!set) return;
     const data = `data: ${JSON.stringify(event)}\n\n`;
     for (const c of set) c.res.write(data);
   }
-  function presence(projectId) {
-    const set = streams.get(Number(projectId)) || new Set();
+  function presence(projectId: number): void {
+    const set = streams.get(Number(projectId)) || new Set<SseClient>();
     const ids = [...new Set([...set].map((c) => c.userId))];
     broadcast(projectId, { type: 'presence', users: ids });
   }
 
   // ---------- Contexte de la requête ----------
-  async function getSessionUser(req) {
+  async function getSessionUser(req: IncomingMessage): Promise<{ user: UserRow; sid: string } | null> {
     const sid = parseCookies(req.headers.cookie).sid;
     if (!sid) return null;
-    const s = await one('SELECT * FROM sessions WHERE token = ?', sid);
+    const s = await one<SessionRow>('SELECT * FROM sessions WHERE token = ?', sid);
     if (!s) return null;
     if (now() - s.last_seen > SESSION_IDLE_MS) { await run('DELETE FROM sessions WHERE token = ?', sid); return null; }
     if (now() - s.last_seen > 60000) await run('UPDATE sessions SET last_seen = ? WHERE token = ?', now(), sid);
-    const user = await one('SELECT * FROM users WHERE id = ?', s.user_id);
+    const user = await one<UserRow>('SELECT * FROM users WHERE id = ?', s.user_id);
     return user ? { user, sid } : null;
   }
-  function requireUser(ctx) { if (!ctx.user) fail(401, 'Connexion requise.'); return ctx.user; }
-  async function membership(userId, orgId) { return await one('SELECT * FROM members WHERE org_id = ? AND user_id = ?', orgId, userId); }
-  async function touchMember(orgId, userId) { await run("UPDATE members SET last_access = now() WHERE org_id = ? AND user_id = ?", orgId, userId); }
+  function requireUser(ctx: Ctx): UserRow { if (!ctx.user) fail(401, 'Connexion requise.'); return ctx.user; }
+  async function membership(userId: number, orgId: number): Promise<MemberRow | null> { return await one<MemberRow>('SELECT * FROM members WHERE org_id = ? AND user_id = ?', orgId, userId); }
+  async function touchMember(orgId: number, userId: number): Promise<void> { await run("UPDATE members SET last_access = now() WHERE org_id = ? AND user_id = ?", orgId, userId); }
+
+  // Organisation (existe forcément quand on en est membre).
+  async function getOrg(orgId: number): Promise<OrgRow> {
+    return (await one<OrgRow>('SELECT * FROM orgs WHERE id = ?', orgId)) ?? fail(404, 'Organisation introuvable.');
+  }
+  const userName = async (id: number | null | undefined): Promise<string> =>
+    (await one<{ name: string }>('SELECT name FROM users WHERE id = ?', id))?.name ?? 'Utilisateur supprimé';
 
   // Organisation courante de l'utilisateur (vérifie l'appartenance).
-  async function requireOrg(ctx) {
+  async function requireOrg(ctx: Ctx): Promise<OrgCtx> {
     const user = requireUser(ctx);
     const orgId = user.current_org_id;
     const m = orgId && await membership(user.id, orgId);
     if (!m) fail(409, "Aucune organisation sélectionnée.", { code: 'NO_ORG' });
-    const org = await one('SELECT * FROM orgs WHERE id = ?', orgId);
+    const org = await getOrg(m.org_id);
     return { user, org, role: m.role, isAdmin: m.role === 'admin' };
   }
-  function requireAdmin(c) { if (!c.isAdmin) fail(403, 'Action réservée aux admins.'); return c; }
-  function isReadOnly(org) { return org.sub_status === 'trial' && now() > org.trial_ends_at; }
-  function requireWritable(c) {
+  function requireAdmin<C extends OrgCtx>(c: C): C { if (!c.isAdmin) fail(403, 'Action réservée aux admins.'); return c; }
+  function isReadOnly(org: OrgRow): boolean { return org.sub_status === 'trial' && now() > org.trial_ends_at; }
+  function requireWritable<C extends OrgCtx>(c: C): C {
     if (isReadOnly(c.org)) fail(402, "L'essai est terminé : l'organisation est en lecture seule. Choisissez une offre pour continuer.", { code: 'READ_ONLY' });
     return c;
   }
   // Projet accessible : même organisation que l'utilisateur, sinon 404 (on ne révèle pas son existence).
-  async function requireProject(ctx, projectId, { write = false } = {}) {
+  async function requireProject(ctx: Ctx, projectId: string | number, { write = false } = {}): Promise<ProjectCtx> {
     const user = requireUser(ctx);
     if (!/^\d{1,9}$/.test(String(projectId))) fail(404, 'Projet introuvable.');
-    const p = await one('SELECT * FROM projects WHERE id = ? AND deleted_at IS NULL', Number(projectId));
+    const p = await one<ProjectRow>('SELECT * FROM projects WHERE id = ? AND deleted_at IS NULL', Number(projectId));
     const m = p && await membership(user.id, p.org_id);
     if (!m) fail(404, 'Projet introuvable.');
-    const org = await one('SELECT * FROM orgs WHERE id = ?', p.org_id);
-    const c = { user, org, role: m.role, isAdmin: m.role === 'admin', project: p };
+    const org = await getOrg(m.org_id);
+    const c: ProjectCtx = { user, org, role: m.role, isAdmin: m.role === 'admin', project: p! };
     if (write) {
       requireWritable(c);
-      if (p.archived) fail(409, 'Projet archivé : il est en lecture seule.');
+      if (c.project.archived) fail(409, 'Projet archivé : il est en lecture seule.');
     }
     return c;
   }
   // Récupère une ligne d'une table enfant et vérifie l'accès via son projet.
-  async function requireChild(ctx, table, id, opts2) {
+  async function requireChild<T extends { org_id: number; project_id: number }>(ctx: Ctx, table: string, id: string | number, opts2?: { write?: boolean }): Promise<ProjectCtx & { row: T }> {
     if (!/^\d{1,9}$/.test(String(id))) fail(404, 'Élément introuvable.');
-    const row = await one(`SELECT * FROM ${table} WHERE id = ?`, Number(id));
+    const row = await one<T>(`SELECT * FROM ${table} WHERE id = ?`, Number(id));
     if (!row) fail(404, 'Élément introuvable.');
     const c = await requireProject(ctx, row.project_id, opts2);
     if (row.org_id !== c.project.org_id) fail(404, 'Élément introuvable.');
@@ -139,12 +174,12 @@ function createApp(opts = {}) {
   }
 
   // ---------- Sessions ----------
-  async function startSession(res, userId) {
+  async function startSession(res: ServerResponse, userId: number): Promise<void> {
     const t = token();
     await run('INSERT INTO sessions (token, user_id, last_seen) VALUES (?,?,?)', t, userId, now());
     res.setHeader('Set-Cookie', `sid=${t}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_IDLE_MS / 1000}${opts.secureCookies ? '; Secure' : ''}`);
   }
-  const publicUser = (u) => u && ({ id: u.id, name: u.name, email: u.email, email_verified: !!u.email_verified, theme: u.theme, notif_assign: !!u.notif_assign, notif_daily: !!u.notif_daily, current_org_id: u.current_org_id });
+  const publicUser = (u: UserRow | null) => u && ({ id: u.id, name: u.name, email: u.email, email_verified: !!u.email_verified, theme: u.theme, notif_assign: !!u.notif_assign, notif_daily: !!u.notif_daily, current_org_id: u.current_org_id });
 
   // ===================================================================
   // AUTHENTIFICATION
@@ -160,12 +195,12 @@ function createApp(opts = {}) {
     const r = await run('INSERT INTO users (email, name, password_hash, verify_token) VALUES (?,?,?,?)', email, String(name).trim().slice(0, 80), hashPassword(password), vt);
     await sendMail(email, 'Confirmez votre adresse e-mail', `Bonjour ${name},\n\nConfirmez votre adresse pour créer votre premier projet :\n${baseUrl}/api/auth/verify?token=${vt}\n\nL'équipe CapJ`);
     await startSession(ctx.res, Number(r.lastInsertRowid));
-    return { user: publicUser(await one('SELECT * FROM users WHERE id = ?', r.lastInsertRowid)) };
+    return { user: publicUser(await one<UserRow>('SELECT * FROM users WHERE id = ?', r.lastInsertRowid)) };
   });
 
   router.add('GET', '/api/auth/verify', async (ctx) => {
     const t = ctx.query.get('token');
-    const u = t && await one('SELECT * FROM users WHERE verify_token = ?', t);
+    const u = t && await one<UserRow>('SELECT * FROM users WHERE verify_token = ?', t);
     if (u) await run('UPDATE users SET email_verified = 1, verify_token = NULL WHERE id = ?', u.id);
     ctx.res.writeHead(302, { Location: u ? '/?verified=1' : '/?verified=0' });
     ctx.res.end();
@@ -183,12 +218,12 @@ function createApp(opts = {}) {
 
   router.add('POST', '/api/auth/login', async (ctx) => {
     const email = normEmail(ctx.body.email);
-    const attempt = await one('SELECT * FROM login_attempts WHERE email = ?', email);
+    const attempt = await one<LoginAttemptRow>('SELECT * FROM login_attempts WHERE email = ?', email);
     if (attempt && attempt.locked_until > now()) {
       const min = Math.ceil((attempt.locked_until - now()) / 60000);
       fail(429, `Trop de tentatives. Réessayez dans ${min} minute${min > 1 ? 's' : ''}.`);
     }
-    const u = await one('SELECT * FROM users WHERE email = ?', email);
+    const u = await one<UserRow>('SELECT * FROM users WHERE email = ?', email);
     if (!u || !checkPassword(String(ctx.body.password || ''), u.password_hash)) {
       const failures = (attempt && attempt.locked_until <= now() && attempt.failures >= LOGIN_MAX_FAILURES ? 0 : attempt?.failures || 0) + 1;
       const locked = failures >= LOGIN_MAX_FAILURES ? now() + LOGIN_LOCK_MS : 0;
@@ -207,7 +242,7 @@ function createApp(opts = {}) {
   });
 
   router.add('POST', '/api/auth/forgot', async (ctx) => {
-    const u = await one('SELECT * FROM users WHERE email = ?', normEmail(ctx.body.email));
+    const u = await one<UserRow>('SELECT * FROM users WHERE email = ?', normEmail(ctx.body.email));
     if (u) {
       const t = token();
       await run('INSERT INTO reset_tokens (token, user_id, expires_at) VALUES (?,?,?)', t, u.id, now() + RESET_TTL_MS);
@@ -217,7 +252,7 @@ function createApp(opts = {}) {
   });
 
   router.add('POST', '/api/auth/reset', async (ctx) => {
-    const r = await one('SELECT * FROM reset_tokens WHERE token = ?', String(ctx.body.token || ''));
+    const r = await one<ResetTokenRow>('SELECT * FROM reset_tokens WHERE token = ?', String(ctx.body.token || ''));
     if (!r || r.used || r.expires_at < now()) fail(400, 'Lien invalide ou expiré. Refaites une demande.');
     validPassword(ctx.body.password);
     await tx(async () => {
@@ -232,17 +267,18 @@ function createApp(opts = {}) {
   // PROFIL
   // ===================================================================
   router.add('GET', '/api/me', async (ctx) => {
-    if (!ctx.user) return { user: null };
-    const orgs = await all(`SELECT o.id, o.name, o.logo, m.role FROM members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.name`, ctx.user.id);
-    let current = orgs.find((o) => o.id === ctx.user.current_org_id) || null;
-    if (!current && orgs.length) { current = orgs[0]; await run('UPDATE users SET current_org_id = ? WHERE id = ?', current.id, ctx.user.id); }
+    const me = ctx.user;
+    if (!me) return { user: null };
+    const orgs = await all<{ id: number; name: string; logo: string | null; role: Role }>(`SELECT o.id, o.name, o.logo, m.role FROM members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.name`, me.id);
+    let current = orgs.find((o) => o.id === me.current_org_id) || null;
+    if (!current && orgs.length) { current = orgs[0]; await run('UPDATE users SET current_org_id = ? WHERE id = ?', current.id, me.id); }
     let org = null;
     if (current) {
-      const o = await one('SELECT * FROM orgs WHERE id = ?', current.id);
-      await touchMember(o.id, ctx.user.id);
+      const o = await getOrg(current.id);
+      await touchMember(o.id, me.id);
       org = { id: o.id, name: o.name, logo: o.logo, role: current.role, plan: o.plan, sub_status: o.sub_status, trial_ends_at: o.trial_ends_at, read_only: isReadOnly(o) };
     }
-    const u = await one('SELECT * FROM users WHERE id = ?', ctx.user.id);
+    const u = await one<UserRow>('SELECT * FROM users WHERE id = ?', me.id);
     return { user: publicUser(u), orgs, org, dev, is_product_admin: isProductAdmin(u) };
   });
 
@@ -258,7 +294,7 @@ function createApp(opts = {}) {
       validPassword(b.new_password);
       await run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(b.new_password), u.id);
     }
-    return { user: publicUser(await one('SELECT * FROM users WHERE id = ?', u.id)) };
+    return { user: publicUser(await one<UserRow>('SELECT * FROM users WHERE id = ?', u.id)) };
   });
 
   // ===================================================================
@@ -285,13 +321,13 @@ function createApp(opts = {}) {
     return { ok: true };
   });
 
-  async function orgUsage(orgId) {
-    const members = (await one('SELECT COUNT(*) n FROM members WHERE org_id = ?', orgId)).n;
-    const pending = (await one("SELECT COUNT(*) n FROM invitations WHERE org_id = ? AND status = 'pending' AND expires_at > ?", orgId, now())).n;
-    const projects = (await one('SELECT COUNT(*) n FROM projects WHERE org_id = ? AND archived = 0 AND deleted_at IS NULL', orgId)).n;
+  async function orgUsage(orgId: number): Promise<{ members: number; pending: number; projects: number }> {
+    const members = (await count('SELECT COUNT(*) n FROM members WHERE org_id = ?', orgId));
+    const pending = (await count("SELECT COUNT(*) n FROM invitations WHERE org_id = ? AND status = 'pending' AND expires_at > ?", orgId, now()));
+    const projects = (await count('SELECT COUNT(*) n FROM projects WHERE org_id = ? AND archived = 0 AND deleted_at IS NULL', orgId));
     return { members, pending, projects };
   }
-  const planInfo = (plan) => { const p = D.PLANS[plan]; return { ...p, projects: p.projects === Infinity ? null : p.projects }; };
+  const planInfo = (plan: PlanKey) => { const p = D.PLANS[plan]; return { ...p, projects: p.projects === Infinity ? null : p.projects }; };
 
   router.add('GET', '/api/org', async (ctx) => {
     const c = await requireOrg(ctx);
@@ -355,7 +391,7 @@ function createApp(opts = {}) {
   });
 
   // ---------- Membres ----------
-  async function adminCount(orgId) { return (await one("SELECT COUNT(*) n FROM members WHERE org_id = ? AND role = 'admin'", orgId)).n; }
+  async function adminCount(orgId: number): Promise<number> { return (await count("SELECT COUNT(*) n FROM members WHERE org_id = ? AND role = 'admin'", orgId)); }
 
   router.add('PATCH', '/api/org/members/:userId', async (ctx) => {
     const c = requireWritable(requireAdmin(await requireOrg(ctx)));
@@ -377,7 +413,7 @@ function createApp(opts = {}) {
     await tx(async () => {
       // RG-03 : ses tickets passent « Non assigné », l'auteur d'origine reste dans l'historique.
       const tickets = await all('SELECT id FROM tickets WHERE org_id = ? AND assignee_id = ? AND deleted_at IS NULL', c.org.id, uid);
-      const who = (await one('SELECT name FROM users WHERE id = ?', uid)).name;
+      const who = await userName(uid);
       for (const t of tickets) await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', c.org.id, t.id, c.user.id, 'responsable', who, null);
       await run('UPDATE tickets SET assignee_id = NULL WHERE org_id = ? AND assignee_id = ?', c.org.id, uid);
       await run('UPDATE domains SET decider_id = NULL WHERE org_id = ? AND decider_id = ?', c.org.id, uid);
@@ -389,7 +425,7 @@ function createApp(opts = {}) {
   });
 
   // ---------- Invitations ----------
-  async function sendInvitation(org, inv, inviter) {
+  async function sendInvitation(org: OrgRow, inv: { email: string; role: string; token: string }, inviter: UserRow): Promise<void> {
     await sendMail(inv.email, `${inviter.name} vous invite sur CapJ`, `Bonjour,\n\n${inviter.name} vous invite à rejoindre « ${org.name} » en tant que ${inv.role}.\nCe lien est valable 7 jours :\n${baseUrl}/invitation?token=${inv.token}`);
   }
 
@@ -400,7 +436,7 @@ function createApp(opts = {}) {
     if (!validEmail(email)) fail(400, 'Adresse e-mail invalide.');
     if (!['admin', 'collaborateur'].includes(role)) fail(400, 'Rôle inconnu.');
     if (await one('SELECT 1 FROM members m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? AND u.email = ?', c.org.id, email)) fail(409, 'Cette personne fait déjà partie de l\'organisation.');
-    const existing = await one("SELECT * FROM invitations WHERE org_id = ? AND email = ? AND status = 'pending' AND expires_at > ?", c.org.id, email, now());
+    const existing = await one<InvitationRow>("SELECT * FROM invitations WHERE org_id = ? AND email = ? AND status = 'pending' AND expires_at > ?", c.org.id, email, now());
     if (existing) fail(409, 'Une invitation est déjà en attente pour cette adresse : renvoyez-la.');
     const u = await orgUsage(c.org.id);
     const limit = D.PLANS[c.org.plan].members;
@@ -413,7 +449,7 @@ function createApp(opts = {}) {
 
   router.add('POST', '/api/org/invitations/:id/resend', async (ctx) => {
     const c = requireWritable(requireAdmin(await requireOrg(ctx)));
-    const inv = await one("SELECT * FROM invitations WHERE id = ? AND org_id = ? AND status = 'pending'", Number(ctx.params.id), c.org.id);
+    const inv = await one<InvitationRow>("SELECT * FROM invitations WHERE id = ? AND org_id = ? AND status = 'pending'", Number(ctx.params.id), c.org.id);
     if (!inv) fail(404, 'Invitation introuvable.');
     inv.token = token(); inv.expires_at = now() + INVITE_TTL_MS;
     await run('UPDATE invitations SET token = ?, expires_at = ? WHERE id = ?', inv.token, inv.expires_at, inv.id);
@@ -429,14 +465,14 @@ function createApp(opts = {}) {
   });
 
   router.add('GET', '/api/invitations/:token', async (ctx) => {
-    const inv = await one('SELECT i.*, o.name AS org_name FROM invitations i JOIN orgs o ON o.id = i.org_id WHERE token = ?', ctx.params.token);
+    const inv = await one<InvitationRow & { org_name: string }>('SELECT i.*, o.name AS org_name FROM invitations i JOIN orgs o ON o.id = i.org_id WHERE token = ?', ctx.params.token);
     if (!inv || inv.status !== 'pending' || inv.expires_at < now()) fail(404, 'Invitation invalide, annulée ou expirée.');
     return { org_name: inv.org_name, email: inv.email, role: inv.role, has_account: !!await one('SELECT 1 FROM users WHERE email = ?', inv.email) };
   });
 
   router.add('POST', '/api/invitations/:token/accept', async (ctx) => {
     const u = requireUser(ctx);
-    const inv = await one('SELECT * FROM invitations WHERE token = ?', ctx.params.token);
+    const inv = await one<InvitationRow>('SELECT * FROM invitations WHERE token = ?', ctx.params.token);
     if (!inv || inv.status !== 'pending' || inv.expires_at < now()) fail(404, 'Invitation invalide, annulée ou expirée.');
     if (inv.email !== u.email) fail(403, `Cette invitation est destinée à ${inv.email}. Connectez-vous avec cette adresse.`);
     await tx(async () => {
@@ -453,7 +489,7 @@ function createApp(opts = {}) {
   // Abonnement et facturation : réservés aux admins (consultation comprise).
   router.add('GET', '/api/org/billing', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
-    const plans = Object.entries(D.PLANS).filter(([k]) => k !== 'essai').map(([k, p]) => ({ key: k, ...planInfo(k), annual: D.planPrice(k, 'annuel') }));
+    const plans = Object.entries(D.PLANS).filter(([k]) => k !== 'essai').map(([k]) => ({ key: k, ...planInfo(k as PlanKey), annual: D.planPrice(k as PlanKey, 'annuel') }));
     return {
       plan: c.org.plan, billing_cycle: c.org.billing_cycle, sub_status: c.org.sub_status, trial_ends_at: c.org.trial_ends_at, read_only: isReadOnly(c.org),
       purge_at: isReadOnly(c.org) ? c.org.trial_ends_at + D.READONLY_RETENTION_DAYS * DAY : null,
@@ -465,8 +501,8 @@ function createApp(opts = {}) {
   router.add('POST', '/api/org/billing/subscribe', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
     const { plan, cycle = 'mensuel', card } = ctx.body;
-    if (!D.PLANS[plan] || plan === 'essai') fail(400, 'Offre inconnue.');
-    if (!['mensuel', 'annuel'].includes(cycle)) fail(400, 'Rythme de paiement inconnu.');
+    if (!D.isPlanKey(plan) || plan === 'essai') fail(400, 'Offre inconnue.');
+    if (cycle !== 'mensuel' && cycle !== 'annuel') fail(400, 'Rythme de paiement inconnu.');
     const u = await orgUsage(c.org.id);
     const p = D.PLANS[plan];
     if (u.members > p.members) fail(409, `Vous avez ${u.members} membres : l'offre ${p.label} en permet ${p.members}.`);
@@ -478,7 +514,7 @@ function createApp(opts = {}) {
     const amount = D.planPrice(plan, cycle);
     await tx(async () => {
       await run("UPDATE orgs SET plan = ?, billing_cycle = ?, sub_status = 'active' WHERE id = ?", plan, cycle, c.org.id);
-      const n = (await one('SELECT COUNT(*) n FROM invoices')).n + 1;
+      const n = (await count('SELECT COUNT(*) n FROM invoices')) + 1;
       await run('INSERT INTO invoices (org_id, number, plan, cycle, amount_ht) VALUES (?,?,?,?,?)', c.org.id, `F${new Date(now()).getFullYear()}-${String(n).padStart(5, '0')}`, plan, cycle, amount);
     });
     return { ok: true };
@@ -486,9 +522,10 @@ function createApp(opts = {}) {
 
   router.add('GET', '/api/org/invoices/:id', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
-    const inv = await one('SELECT * FROM invoices WHERE id = ? AND org_id = ?', Number(ctx.params.id), c.org.id);
+    const inv = await one<InvoiceRow>('SELECT * FROM invoices WHERE id = ? AND org_id = ?', Number(ctx.params.id), c.org.id);
     if (!inv) fail(404, 'Facture introuvable.');
-    const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+    const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (ch) => ENTITIES[ch]);
     const tva = +(inv.amount_ht * 0.2).toFixed(2);
     const html = `<!doctype html><html lang="fr"><meta charset="utf-8"><title>Facture ${esc(inv.number)}</title>
 <style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;color:#15253E}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #ddd;text-align:left}.r{text-align:right}</style>
@@ -504,9 +541,9 @@ function createApp(opts = {}) {
   // ===================================================================
   // PROJETS
   // ===================================================================
-  async function projectSummary(p) {
+  async function projectSummary(p: ProjectRow) {
     const today = D.todayIso(new Date(now()));
-    const stats = await one(`SELECT COUNT(*) total, SUM(CASE WHEN c.is_done = 1 THEN 1 ELSE 0 END) done FROM tickets t JOIN columns c ON c.id = t.column_id WHERE t.project_id = ? AND t.deleted_at IS NULL AND c.in_scope = 1`, p.id);
+    const stats = (await one<{ total: number; done: number | null }>(`SELECT COUNT(*) total, SUM(CASE WHEN c.is_done = 1 THEN 1 ELSE 0 END) done FROM tickets t JOIN columns c ON c.id = t.column_id WHERE t.project_id = ? AND t.deleted_at IS NULL AND c.in_scope = 1`, p.id)) ?? { total: 0, done: 0 };
     const tomorrow = D.iso(new Date(new Date(today + 'T00:00:00Z').getTime() + DAY));
     return {
       id: p.id, name: p.name, description: p.description, start_date: p.start_date, target_date: p.target_date, archived: !!p.archived,
@@ -516,17 +553,17 @@ function createApp(opts = {}) {
       pct: stats.total ? Math.round(((stats.done || 0) / stats.total) * 100) : 0,
     };
   }
-  const validDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
-  function validWorkdays(w) {
+  const validDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
+  function validWorkdays(w: unknown): string {
     const arr = String(w).split(',').map(Number);
     if (!arr.length || arr.some((n) => !(n >= 1 && n <= 7))) fail(400, 'Jours ouvrés invalides.');
     return [...new Set(arr)].sort().join(',');
   }
-  async function checkProjectLimit(org, extra = 1) {
+  async function checkProjectLimit(org: OrgRow, extra = 1): Promise<void> {
     const limit = D.PLANS[org.plan].projects;
     if ((await orgUsage(org.id)).projects + extra > limit) fail(402, `Votre offre ${D.PLANS[org.plan].label} est limitée à ${limit} projet${limit > 1 ? 's' : ''} actif${limit > 1 ? 's' : ''}. Archivez un projet ou changez d'offre.`, { code: 'PLAN_LIMIT' });
   }
-  async function createStructure(projectId, orgId, tpl) {
+  async function createStructure(projectId: number, orgId: number, tpl: Omit<D.Template, 'label'>): Promise<void> {
     for (const [i, col] of tpl.columns.entries()) await run('INSERT INTO columns (org_id, project_id, name, position, in_scope, is_done, is_wip, folded, wip_limit) VALUES (?,?,?,?,?,?,?,?,?)', orgId, projectId, col.name, i, col.in_scope ? 1 : 0, col.is_done ? 1 : 0, col.is_wip ? 1 : 0, col.folded ? 1 : 0, col.wip_limit ?? null);
     for (const d of tpl.domains) await run('INSERT INTO domains (org_id, project_id, name, decider_id) VALUES (?,?,?,?)', orgId, projectId, typeof d === 'string' ? d : d.name, typeof d === 'string' ? null : d.decider_id ?? null);
     for (const t of tpl.types) await run('INSERT INTO ticket_types (org_id, project_id, name) VALUES (?,?,?)', orgId, projectId, t);
@@ -534,7 +571,7 @@ function createApp(opts = {}) {
 
   router.add('GET', '/api/projects', async (ctx) => {
     const c = await requireOrg(ctx);
-    const rows = await all('SELECT * FROM projects WHERE org_id = ? AND deleted_at IS NULL ORDER BY archived, target_date', c.org.id);
+    const rows = await all<ProjectRow>('SELECT * FROM projects WHERE org_id = ? AND deleted_at IS NULL ORDER BY archived, target_date', c.org.id);
     return { projects: await Promise.all(rows.map(projectSummary)), templates: Object.entries(D.TEMPLATES).map(([key, t]) => ({ key, label: t.label })) };
   });
 
@@ -571,9 +608,9 @@ function createApp(opts = {}) {
         p.org_id, String(ctx.body.name || `${p.name} (copie)`).slice(0, 120), p.description, p.start_date, p.target_date, p.workdays, p.exclude_holidays, p.wip_per_person, p.rules);
       const pid = Number(r.lastInsertRowid);
       await createStructure(pid, p.org_id, {
-        columns: await all('SELECT * FROM columns WHERE project_id = ? ORDER BY position', p.id),
-        domains: await all('SELECT name, decider_id FROM domains WHERE project_id = ?', p.id),
-        types: (await all('SELECT name FROM ticket_types WHERE project_id = ?', p.id)).map((t) => t.name),
+        columns: await all<ColumnRow>('SELECT * FROM columns WHERE project_id = ? ORDER BY position', p.id),
+        domains: await all<{ name: string; decider_id: number | null }>('SELECT name, decider_id FROM domains WHERE project_id = ?', p.id),
+        types: (await all<{ name: string }>('SELECT name FROM ticket_types WHERE project_id = ?', p.id)).map((t) => t.name),
       });
       return pid;
     });
@@ -585,14 +622,14 @@ function createApp(opts = {}) {
     const c = await requireProject(ctx, ctx.params.id);
     const p = c.project;
     await touchMember(p.org_id, c.user.id);
-    const columns = await all('SELECT * FROM columns WHERE project_id = ? AND org_id = ? ORDER BY position', p.id, p.org_id);
-    const tickets = await all('SELECT * FROM tickets WHERE project_id = ? AND org_id = ? AND deleted_at IS NULL ORDER BY position', p.id, p.org_id);
+    const columns = await all<ColumnRow>('SELECT * FROM columns WHERE project_id = ? AND org_id = ? ORDER BY position', p.id, p.org_id);
+    const tickets = await all<TicketRow>('SELECT * FROM tickets WHERE project_id = ? AND org_id = ? AND deleted_at IS NULL ORDER BY position', p.id, p.org_id);
     const members = await all('SELECT u.id, u.name, m.role FROM members m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? ORDER BY u.name', p.org_id);
     const colById = new Map(columns.map((col) => [col.id, col]));
     const bd = D.burndown(p, tickets.map((t) => ({ created_at: t.created_at, done_at: t.done_at, in_scope: colById.get(t.column_id)?.in_scope })), D.todayIso(new Date(now())));
     // Alertes « en cours » (jamais bloquantes).
     const wipCols = new Set(columns.filter((col) => col.is_wip).map((col) => col.id));
-    const perPerson = {};
+    const perPerson: Record<number, number> = {};
     for (const t of tickets) if (t.assignee_id && wipCols.has(t.column_id)) perPerson[t.assignee_id] = (perPerson[t.assignee_id] || 0) + 1;
     const filters = await one('SELECT data FROM user_filters WHERE user_id = ? AND project_id = ?', c.user.id, p.id);
     return {
@@ -613,8 +650,8 @@ function createApp(opts = {}) {
     // Un projet archivé n'accepte qu'une chose : être désarchivé.
     if (p.archived && !(b.archived === false && Object.keys(b).length === 1)) fail(409, 'Projet archivé : désarchivez-le pour le modifier.');
     if (b.archived === false && p.archived) await checkProjectLimit(c.org);
-    const sets = []; const vals = [];
-    const set = (col, v) => { sets.push(`${col} = ?`); vals.push(v); };
+    const sets: string[] = []; const vals: Param[] = [];
+    const set = (col: string, v: Param) => { sets.push(`${col} = ?`); vals.push(v); };
     if (b.name !== undefined) { const n = String(b.name).trim(); if (!n) fail(400, 'Le nom est obligatoire.'); set('name', n.slice(0, 120)); }
     if (b.description !== undefined) set('description', String(b.description).slice(0, 500));
     const start = b.start_date ?? p.start_date, target = b.target_date ?? p.target_date;
@@ -650,14 +687,14 @@ function createApp(opts = {}) {
 
   router.add('POST', '/api/trash/:id/restore', async (ctx) => {
     const c = requireWritable(requireAdmin(await requireOrg(ctx)));
-    const p = await one('SELECT * FROM projects WHERE id = ? AND org_id = ? AND deleted_at IS NOT NULL', Number(ctx.params.id), c.org.id);
+    const p = await one<ProjectRow>('SELECT * FROM projects WHERE id = ? AND org_id = ? AND deleted_at IS NOT NULL', Number(ctx.params.id), c.org.id);
     if (!p) fail(404, 'Projet introuvable dans la corbeille.');
     if (!p.archived) await checkProjectLimit(c.org);
     await run('UPDATE projects SET deleted_at = NULL WHERE id = ?', p.id);
     return { ok: true };
   });
 
-  async function purgeTrash() {
+  async function purgeTrash(): Promise<number> {
     const old = await all('SELECT id FROM projects WHERE deleted_at IS NOT NULL AND deleted_at < ?', now() - TRASH_MS);
     for (const p of old) await tx(async () => {
       await run('DELETE FROM history WHERE ticket_id IN (SELECT id FROM tickets WHERE project_id = ?)', p.id);
@@ -680,7 +717,7 @@ function createApp(opts = {}) {
     const c = await requireProject(ctx, ctx.params.id, { write: true });
     const name = String(ctx.body.name || '').trim();
     if (!name) fail(400, 'Nom de colonne obligatoire.');
-    const pos = (await one('SELECT COALESCE(MAX(position), -1) + 1 p FROM columns WHERE project_id = ? AND folded = 0', c.project.id)).p;
+    const pos = (await one<{ p: number }>('SELECT COALESCE(MAX(position), -1) + 1 p FROM columns WHERE project_id = ? AND folded = 0', c.project.id))?.p ?? 0;
     await run('UPDATE columns SET position = position + 1 WHERE project_id = ? AND position >= ?', c.project.id, pos);
     await run('INSERT INTO columns (org_id, project_id, name, position, in_scope) VALUES (?,?,?,?,?)', c.project.org_id, c.project.id, name.slice(0, 40), pos, ctx.body.in_scope === false ? 0 : 1);
     broadcast(c.project.id, { type: 'changed', by: c.user.id });
@@ -688,7 +725,7 @@ function createApp(opts = {}) {
   });
 
   router.add('PATCH', '/api/columns/:id', async (ctx) => {
-    const c = await requireChild(ctx, 'columns', ctx.params.id, { write: true });
+    const c = await requireChild<ColumnRow>(ctx, 'columns', ctx.params.id, { write: true });
     const b = ctx.body;
     if (b.name !== undefined) { const n = String(b.name).trim(); if (!n) fail(400, 'Nom obligatoire.'); await run('UPDATE columns SET name = ? WHERE id = ?', n.slice(0, 40), c.row.id); }
     if (b.wip_limit !== undefined) await run('UPDATE columns SET wip_limit = ? WHERE id = ?', b.wip_limit ? Math.max(1, Number(b.wip_limit)) : null, c.row.id);
@@ -710,10 +747,10 @@ function createApp(opts = {}) {
   });
 
   router.add('DELETE', '/api/columns/:id', async (ctx) => {
-    const c = await requireChild(ctx, 'columns', ctx.params.id, { write: true });
+    const c = await requireChild<ColumnRow>(ctx, 'columns', ctx.params.id, { write: true });
     if (await one('SELECT 1 FROM tickets WHERE column_id = ? AND deleted_at IS NULL', c.row.id)) fail(409, 'Videz la colonne avant de la supprimer.');
-    if (c.row.is_done && (await one('SELECT COUNT(*) n FROM columns WHERE project_id = ? AND is_done = 1', c.project.id)).n <= 1) fail(409, 'Le projet doit garder une colonne « Fait ».');
-    if ((await one('SELECT COUNT(*) n FROM columns WHERE project_id = ?', c.project.id)).n <= 2) fail(409, 'Un projet garde au moins deux colonnes.');
+    if (c.row.is_done && (await count('SELECT COUNT(*) n FROM columns WHERE project_id = ? AND is_done = 1', c.project.id)) <= 1) fail(409, 'Le projet doit garder une colonne « Fait ».');
+    if ((await count('SELECT COUNT(*) n FROM columns WHERE project_id = ?', c.project.id)) <= 2) fail(409, 'Un projet garde au moins deux colonnes.');
     await run('DELETE FROM tickets WHERE column_id = ?', c.row.id); // tickets déjà supprimés (corbeille courte)
     await run('DELETE FROM columns WHERE id = ?', c.row.id);
     broadcast(c.project.id, { type: 'changed', by: c.user.id });
@@ -721,7 +758,7 @@ function createApp(opts = {}) {
   });
 
   // ---------- Domaines et types ----------
-  async function checkMemberOfProject(project, userId) {
+  async function checkMemberOfProject(project: ProjectRow, userId: unknown): Promise<number | null> {
     if (userId === null || userId === undefined || userId === '') return null;
     if (!await membership(Number(userId), project.org_id)) fail(400, "Cette personne ne fait pas partie de l'organisation.");
     return Number(userId);
@@ -735,14 +772,14 @@ function createApp(opts = {}) {
     return { ok: true };
   });
   router.add('PATCH', '/api/domains/:id', async (ctx) => {
-    const c = await requireChild(ctx, 'domains', ctx.params.id, { write: true });
+    const c = await requireChild<DomainRow>(ctx, 'domains', ctx.params.id, { write: true });
     if (ctx.body.name !== undefined) { const n = String(ctx.body.name).trim(); if (!n) fail(400, 'Nom obligatoire.'); await run('UPDATE domains SET name = ? WHERE id = ?', n.slice(0, 40), c.row.id); }
     if (ctx.body.decider_id !== undefined) await run('UPDATE domains SET decider_id = ? WHERE id = ?', await checkMemberOfProject(c.project, ctx.body.decider_id), c.row.id);
     broadcast(c.project.id, { type: 'changed', by: c.user.id });
     return { ok: true };
   });
   router.add('DELETE', '/api/domains/:id', async (ctx) => {
-    const c = await requireChild(ctx, 'domains', ctx.params.id, { write: true });
+    const c = await requireChild<DomainRow>(ctx, 'domains', ctx.params.id, { write: true });
     await run('UPDATE tickets SET domain_id = NULL WHERE domain_id = ?', c.row.id);
     await run('DELETE FROM domains WHERE id = ?', c.row.id);
     broadcast(c.project.id, { type: 'changed', by: c.user.id });
@@ -757,14 +794,14 @@ function createApp(opts = {}) {
     return { ok: true };
   });
   router.add('PATCH', '/api/types/:id', async (ctx) => {
-    const c = await requireChild(ctx, 'ticket_types', ctx.params.id, { write: true });
+    const c = await requireChild<TicketTypeRow>(ctx, 'ticket_types', ctx.params.id, { write: true });
     const n = String(ctx.body.name || '').trim(); if (!n) fail(400, 'Nom obligatoire.');
     await run('UPDATE ticket_types SET name = ? WHERE id = ?', n.slice(0, 40), c.row.id);
     broadcast(c.project.id, { type: 'changed', by: c.user.id });
     return { ok: true };
   });
   router.add('DELETE', '/api/types/:id', async (ctx) => {
-    const c = await requireChild(ctx, 'ticket_types', ctx.params.id, { write: true });
+    const c = await requireChild<TicketTypeRow>(ctx, 'ticket_types', ctx.params.id, { write: true });
     await run('UPDATE tickets SET type_id = NULL WHERE type_id = ?', c.row.id);
     await run('DELETE FROM ticket_types WHERE id = ?', c.row.id);
     broadcast(c.project.id, { type: 'changed', by: c.user.id });
@@ -774,15 +811,15 @@ function createApp(opts = {}) {
   // ===================================================================
   // TICKETS
   // ===================================================================
-  async function validateTicketFields(project, b, partial) {
-    const out = {};
+  async function validateTicketFields(project: ProjectRow, b: Body, partial: boolean): Promise<TicketChanges> {
+    const out: TicketChanges = {};
     if (!partial || b.title !== undefined) {
       const t = String(b.title ?? '').trim();
       if (!t) fail(400, 'Le titre est obligatoire.');
       if (t.length > 160) fail(400, 'Le titre ne doit pas dépasser 160 caractères.');
       out.title = t;
     }
-    const ref = async (key, table) => {
+    const ref = async (key: 'domain_id' | 'type_id' | 'column_id', table: string) => {
       if (b[key] === undefined) return;
       if (b[key] === null || b[key] === '') { out[key] = null; return; }
       if (!await one(`SELECT 1 FROM ${table} WHERE id = ? AND project_id = ?`, Number(b[key]), project.id)) fail(400, 'Valeur inconnue pour ce projet.');
@@ -794,22 +831,22 @@ function createApp(opts = {}) {
     if (b.notes !== undefined) out.notes = String(b.notes).slice(0, 10000);
     return out;
   }
-  async function notifyAssignment(ticket, assigneeId, by, project) {
+  async function notifyAssignment(ticket: { id: number; title: string }, assigneeId: number | null | undefined, by: UserRow, project: ProjectRow): Promise<void> {
     if (!assigneeId || assigneeId === by.id) return;
-    const u = await one('SELECT * FROM users WHERE id = ?', assigneeId);
+    const u = await one<UserRow>('SELECT * FROM users WHERE id = ?', assigneeId);
     if (u && u.notif_assign) await sendMail(u.email, `Ticket assigné : ${ticket.title}`, `${by.name} vous a assigné « ${ticket.title} » dans le projet « ${project.name} ».\n${baseUrl}/projets/${project.id}?ticket=${ticket.id}`);
   }
-  async function wipWarnings(project, assigneeId, columnId) {
-    const warnings = [];
-    const col = await one('SELECT * FROM columns WHERE id = ?', columnId);
+  async function wipWarnings(project: ProjectRow, assigneeId: number | null, columnId: number): Promise<string[]> {
+    const warnings: string[] = [];
+    const col = await one<ColumnRow>('SELECT * FROM columns WHERE id = ?', columnId);
     if (col && col.wip_limit) {
-      const n = (await one('SELECT COUNT(*) n FROM tickets WHERE column_id = ? AND deleted_at IS NULL', columnId)).n;
+      const n = (await count('SELECT COUNT(*) n FROM tickets WHERE column_id = ? AND deleted_at IS NULL', columnId));
       if (n > col.wip_limit) warnings.push(`La colonne « ${col.name} » dépasse sa limite (${n}/${col.wip_limit}).`);
     }
     if (col && col.is_wip && assigneeId) {
-      const n = (await one('SELECT COUNT(*) n FROM tickets t JOIN columns c ON c.id = t.column_id WHERE t.project_id = ? AND t.assignee_id = ? AND c.is_wip = 1 AND t.deleted_at IS NULL', project.id, assigneeId)).n;
+      const n = (await count('SELECT COUNT(*) n FROM tickets t JOIN columns c ON c.id = t.column_id WHERE t.project_id = ? AND t.assignee_id = ? AND c.is_wip = 1 AND t.deleted_at IS NULL', project.id, assigneeId));
       if (n > project.wip_per_person) {
-        const who = (await one('SELECT name FROM users WHERE id = ?', assigneeId)).name;
+        const who = await userName(assigneeId);
         warnings.push(`${who} a ${n} tickets en cours (limite ${project.wip_per_person}) : mieux vaut en finir un avant d'en commencer un autre.`);
       }
     }
@@ -825,12 +862,12 @@ function createApp(opts = {}) {
     if (titles.length > 200) fail(400, '200 tickets maximum par saisie.');
     const base = await validateTicketFields(p, { ...b, title: titles[0] }, false);
     for (const t of titles) await validateTicketFields(p, { title: t }, true);
-    const columnId = base.column_id || (await one('SELECT id FROM columns WHERE project_id = ? AND folded = 0 ORDER BY position LIMIT 1', p.id)).id;
-    const col = await one('SELECT * FROM columns WHERE id = ?', columnId);
+    const columnId = base.column_id || (await one<{ id: number }>('SELECT id FROM columns WHERE project_id = ? AND folded = 0 ORDER BY position LIMIT 1', p.id))?.id || fail(409, 'Le projet n\'a aucune colonne.');
+    const col = (await one<ColumnRow>('SELECT * FROM columns WHERE id = ?', columnId)) ?? fail(404, 'Colonne introuvable.');
     const ids = await tx(async () => {
       const created = [];
       for (const title of titles) {
-      const pos = (await one('SELECT COALESCE(MAX(position), 0) + 1 p FROM tickets WHERE column_id = ?', columnId)).p;
+      const pos = (await one<{ p: number }>('SELECT COALESCE(MAX(position), 0) + 1 p FROM tickets WHERE column_id = ?', columnId))?.p ?? 1;
       const r = await run('INSERT INTO tickets (org_id, project_id, column_id, title, domain_id, type_id, size, assignee_id, author_id, notes, position, done_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
         p.org_id, p.id, columnId, title, base.domain_id ?? null, base.type_id ?? null, base.size ?? null, base.assignee_id ?? null, c.user.id, base.notes ?? '', pos, col.is_done ? new Date(now()).toISOString() : null);
       const id = Number(r.lastInsertRowid);
@@ -844,29 +881,30 @@ function createApp(opts = {}) {
     return { ids, warnings: base.assignee_id ? await wipWarnings(p, base.assignee_id, columnId) : [] };
   });
 
-  const FIELD_LABELS = { title: 'titre', domain_id: 'domaine', type_id: 'type', size: 'taille', assignee_id: 'responsable', notes: 'notes', column_id: 'colonne' };
-  async function displayValue(field, v) {
+  const FIELD_LABELS: Record<keyof TicketChanges, string> = { title: 'titre', domain_id: 'domaine', type_id: 'type', size: 'taille', assignee_id: 'responsable', notes: 'notes', column_id: 'colonne' };
+  async function displayValue(field: string, v: unknown): Promise<string | null> {
     if (v === null || v === undefined || v === '') return null;
     const lookup = { domain_id: 'domains', type_id: 'ticket_types', column_id: 'columns', assignee_id: 'users' }[field];
-    if (lookup) return (await one(`SELECT name FROM ${lookup} WHERE id = ?`, v))?.name ?? String(v);
+    if (lookup) return (await one<{ name: string }>(`SELECT name FROM ${lookup} WHERE id = ?`, Number(v)))?.name ?? String(v);
     return String(v);
   }
 
   router.add('PATCH', '/api/tickets/:id', async (ctx) => {
-    const c = await requireChild(ctx, 'tickets', ctx.params.id, { write: true });
+    const c = await requireChild<TicketRow>(ctx, 'tickets', ctx.params.id, { write: true });
     const t = c.row; const p = c.project;
     if (t.deleted_at) fail(404, 'Ticket supprimé.');
     const changes = await validateTicketFields(p, ctx.body, true);
     const targetCol = changes.column_id ?? t.column_id;
     await tx(async () => {
-      for (const [field, value] of Object.entries(changes)) {
+      for (const field of Object.keys(changes) as (keyof TicketChanges)[]) {
+        const value = changes[field];
         if (value === t[field]) continue;
         await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', p.org_id, t.id, c.user.id, FIELD_LABELS[field], await displayValue(field, t[field]), await displayValue(field, value));
         await run(`UPDATE tickets SET ${field} = ? WHERE id = ?`, value, t.id);
       }
       // Date de passage en « Fait » : posée à l'entrée, effacée si le ticket revient en arrière.
       if (changes.column_id !== undefined && changes.column_id !== t.column_id) {
-        const isDone = (await one('SELECT is_done FROM columns WHERE id = ?', targetCol)).is_done;
+        const isDone = (await one<{ is_done: number }>('SELECT is_done FROM columns WHERE id = ?', targetCol))?.is_done;
         await run('UPDATE tickets SET done_at = ? WHERE id = ?', isDone ? new Date(now()).toISOString() : null, t.id);
       }
       // Position : index dans la colonne cible, puis renumérotation.
@@ -879,14 +917,14 @@ function createApp(opts = {}) {
     });
     if (changes.assignee_id !== undefined && changes.assignee_id !== t.assignee_id) await notifyAssignment(t, changes.assignee_id, c.user, p);
     broadcast(p.id, { type: 'changed', by: c.user.id, ticket: t.id });
-    const fresh = await one('SELECT * FROM tickets WHERE id = ?', t.id);
+    const fresh = (await one<TicketRow>('SELECT * FROM tickets WHERE id = ?', t.id)) ?? fail(404, 'Ticket introuvable.');
     return { ticket: fresh, warnings: await wipWarnings(p, fresh.assignee_id, fresh.column_id) };
   });
 
   // Suppression : admin = tous ; collaborateur = seulement ceux dont il est l'auteur (RG-04 inclus).
-  function canDelete(c, authorId) { return c.isAdmin || authorId === c.user.id; }
+  function canDelete(c: OrgCtx, authorId: number): boolean { return c.isAdmin || authorId === c.user.id; }
   router.add('DELETE', '/api/tickets/:id', async (ctx) => {
-    const c = await requireChild(ctx, 'tickets', ctx.params.id, { write: true });
+    const c = await requireChild<TicketRow>(ctx, 'tickets', ctx.params.id, { write: true });
     if (c.row.deleted_at) fail(404, 'Ticket déjà supprimé.');
     if (!canDelete(c, c.row.author_id)) fail(403, 'Vous ne pouvez supprimer que les tickets que vous avez créés.');
     await run('UPDATE tickets SET deleted_at = ? WHERE id = ?', now(), c.row.id);
@@ -895,7 +933,7 @@ function createApp(opts = {}) {
     return { ok: true };
   });
   router.add('POST', '/api/tickets/:id/restore', async (ctx) => {
-    const c = await requireChild(ctx, 'tickets', ctx.params.id, { write: true });
+    const c = await requireChild<TicketRow>(ctx, 'tickets', ctx.params.id, { write: true });
     if (!c.row.deleted_at || now() - c.row.deleted_at > UNDO_GRACE_MS) fail(409, "Trop tard pour annuler la suppression.");
     if (!canDelete(c, c.row.author_id)) fail(403, 'Action non autorisée.');
     await run('UPDATE tickets SET deleted_at = NULL WHERE id = ?', c.row.id);
@@ -905,7 +943,7 @@ function createApp(opts = {}) {
   });
 
   router.add('GET', '/api/tickets/:id/history', async (ctx) => {
-    const c = await requireChild(ctx, 'tickets', ctx.params.id);
+    const c = await requireChild<TicketRow>(ctx, 'tickets', ctx.params.id);
     const author = await one('SELECT name FROM users WHERE id = ?', c.row.author_id);
     return {
       author: author ? author.name : 'Utilisateur supprimé',
@@ -935,7 +973,7 @@ function createApp(opts = {}) {
     return { ok: true };
   });
   router.add('DELETE', '/api/decisions/:id', async (ctx) => {
-    const c = await requireChild(ctx, 'decisions', ctx.params.id, { write: true });
+    const c = await requireChild<DecisionRow>(ctx, 'decisions', ctx.params.id, { write: true });
     if (!canDelete(c, c.row.author_id)) fail(403, 'Vous ne pouvez supprimer que les décisions que vous avez notées.');
     await run('UPDATE decisions SET deleted_at = ? WHERE id = ?', now(), c.row.id);
     broadcast(c.project.id, { type: 'changed', by: c.user.id, what: 'decisions' });
@@ -951,8 +989,9 @@ function createApp(opts = {}) {
     ctx.res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     ctx.res.write('retry: 2000\n\n');
     const client = { res: ctx.res, userId: c.user.id };
-    if (!streams.has(pid)) streams.set(pid, new Set());
-    streams.get(pid).add(client);
+    const set = streams.get(pid) ?? new Set<SseClient>();
+    streams.set(pid, set);
+    set.add(client);
     presence(pid);
     const ping = setInterval(() => ctx.res.write(': ping\n\n'), 25000);
     ctx.req.on('close', () => { clearInterval(ping); streams.get(pid)?.delete(client); presence(pid); });
@@ -962,8 +1001,8 @@ function createApp(opts = {}) {
   // ===================================================================
   // NOTIFICATIONS : résumé quotidien (à lancer chaque matin par une tâche planifiée)
   // ===================================================================
-  async function dailyDigest() {
-    const users = await all('SELECT * FROM users WHERE notif_daily = 1');
+  async function dailyDigest(): Promise<number> {
+    const users = await all<UserRow>('SELECT * FROM users WHERE notif_daily = 1');
     let sent = 0;
     for (const u of users) {
       const rows = await all(`SELECT t.title, p.name AS project, c.name AS col FROM tickets t JOIN projects p ON p.id = t.project_id JOIN columns c ON c.id = t.column_id JOIN members m ON m.org_id = t.org_id AND m.user_id = ?
@@ -980,10 +1019,10 @@ function createApp(opts = {}) {
   // Tout utilisateur connecté peut envoyer un retour et suivre les siens.
   // La vue de tous les retours est réservée à l'équipe produit (ADMIN_PRODUIT_EMAILS dans .env).
   // ===================================================================
-  const FEEDBACK_TYPES = { suggestion: 'Suggestion', bug: 'Problème / bug', question: 'Question', autre: 'Autre' };
+  const FEEDBACK_TYPES: Record<string, string> = { suggestion: 'Suggestion', bug: 'Problème / bug', question: 'Question', autre: 'Autre' };
   const FEEDBACK_STATUS = ['nouveau', 'en_cours', 'traite'];
-  const isProductAdmin = (u) => !!u && productAdmins.includes(String(u.email).toLowerCase());
-  function requireProductAdmin(ctx) {
+  const isProductAdmin = (u: UserRow | null) => !!u && productAdmins.includes(String(u.email).toLowerCase());
+  function requireProductAdmin(ctx: Ctx): UserRow {
     const u = requireUser(ctx);
     if (!isProductAdmin(u)) fail(403, "Réservé à l'équipe produit.");
     return u;
@@ -1000,13 +1039,13 @@ function createApp(opts = {}) {
     if (message.length > 5000) fail(400, 'Message trop long (5 000 caractères maximum).');
     const page = String(b.page || '').slice(0, 120);
     // Limite anti-abus : 10 retours par heure et par utilisateur.
-    const recent = (await one("SELECT COUNT(*) n FROM feedback WHERE user_id = ? AND created_at > now() - interval '1 hour'", u.id)).n;
+    const recent = (await count("SELECT COUNT(*) n FROM feedback WHERE user_id = ? AND created_at > now() - interval '1 hour'", u.id));
     if (recent >= 10) fail(429, 'Merci pour tous ces retours ! Réessayez dans une heure.');
     const orgId = u.current_org_id && (await membership(u.id, u.current_org_id)) ? u.current_org_id : null;
     const r = await run('INSERT INTO feedback (user_id, org_id, type, rating, message, page, contact_ok) VALUES (?,?,?,?,?,?,?)',
       u.id, orgId, b.type, rating, message, page, b.contact_ok === false ? 0 : 1);
     if (feedbackEmail) {
-      const org = orgId ? (await one('SELECT name FROM orgs WHERE id = ?', orgId)).name : '—';
+      const org = orgId ? (await getOrg(orgId)).name : '—';
       await sendMail(feedbackEmail, `[CapJ] ${FEEDBACK_TYPES[b.type]}${rating ? ` (${rating}/5)` : ''} – ${u.name}`,
         `Nouveau retour n° ${r.lastInsertRowid}\n\nType : ${FEEDBACK_TYPES[b.type]}\nNote : ${rating ? `${rating}/5` : 'non donnée'}\nÉcran : ${page || 'non précisé'}\n`
         + `De : ${u.name}${b.contact_ok === false ? ' (ne souhaite pas être recontacté)' : ` <${u.email}>`}\nOrganisation : ${org}\n\n${message}\n\nTous les retours : ${baseUrl}/retours`);
@@ -1025,14 +1064,14 @@ function createApp(opts = {}) {
     const rows = await all(`SELECT f.*, u.name AS user_name, u.email AS user_email, o.name AS org_name
       FROM feedback f LEFT JOIN users u ON u.id = f.user_id LEFT JOIN orgs o ON o.id = f.org_id
       WHERE (? = '' OR f.status = ?) AND (? = '' OR f.type = ?) ORDER BY f.id DESC LIMIT 500`, status, status, type, type);
-    const stats = await one(`SELECT COUNT(*) total, COUNT(*) FILTER (WHERE status = 'nouveau') nouveaux, ROUND(AVG(rating)::numeric, 1) moyenne, COUNT(rating) notes FROM feedback`);
+    const stats = await one<{ total: number; nouveaux: number; moyenne: number | null; notes: number }>(`SELECT COUNT(*) total, COUNT(*) FILTER (WHERE status = 'nouveau') nouveaux, ROUND(AVG(rating)::numeric, 1) moyenne, COUNT(rating) notes FROM feedback`);
     // L'e-mail n'est montré que si la personne accepte d'être recontactée.
     return { feedback: rows.map((f) => ({ ...f, user_email: f.contact_ok ? f.user_email : null })), stats };
   });
 
   router.add('PATCH', '/api/feedback/:id', async (ctx) => {
     requireProductAdmin(ctx);
-    const f = await one('SELECT * FROM feedback WHERE id = ?', Number(ctx.params.id));
+    const f = await one<FeedbackRow>('SELECT * FROM feedback WHERE id = ?', Number(ctx.params.id));
     if (!f) fail(404, 'Retour introuvable.');
     if (ctx.body.status !== undefined) {
       if (!FEEDBACK_STATUS.includes(ctx.body.status)) fail(400, 'Statut inconnu.');
@@ -1055,7 +1094,7 @@ function createApp(opts = {}) {
   // SERVEUR
   // ===================================================================
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://local');
+    const url = new URL(req.url ?? '/', 'http://local');
     const pathname = url.pathname;
     if (!pathname.startsWith('/api/')) {
       if (!fs.existsSync(path.join(publicDir, 'index.html'))) {
@@ -1065,7 +1104,7 @@ function createApp(opts = {}) {
       return serveStatic(publicDir, req, res, pathname);
     }
     try {
-      const m = router.match(req.method, pathname);
+      const m = router.match(req.method ?? 'GET', pathname);
       if (!m) fail(404, 'Route inconnue.');
       for (const k of ['id', 'userId']) if (k in m.params && !/^\d{1,9}$/.test(m.params[k])) fail(404, 'Élément introuvable.');
       // Protection CSRF : toute écriture doit venir de notre interface (en-tête personnalisé + JSON).
@@ -1088,17 +1127,16 @@ function createApp(opts = {}) {
   return { server, db, mailer, purgeTrash, dailyDigest };
 }
 
-module.exports = { createApp };
-
-if (require.main === module) {
+// Lancement direct : « node server/app.ts » (Node exécute le TypeScript sans compilation).
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
   const { server, db, mailer } = createApp({ secureCookies: process.env.NODE_ENV === 'production' });
   if (mailer) {
     mailer.verify()
       .then(() => console.log(`✉️  Envoi d'e-mails actif (expéditeur : ${mailer.from}).`))
-      .catch((e) => console.error(`❌ Connexion SMTP impossible : ${e.message}. Vérifiez SMTP_* dans .env.`));
+      .catch((e: Error) => console.error(`❌ Connexion SMTP impossible : ${e.message}. Vérifiez SMTP_* dans .env.`));
   } else console.log("✉️  Envoi d'e-mails non configuré : les e-mails sont visibles dans le menu « E-mails (dév.) ».");
   db.migrate() // crée les tables manquantes (idempotent)
     .then(() => server.listen(port, () => console.log(`CapJ démarré sur http://localhost:${port}`)))
-    .catch((e) => { console.error('Connexion à PostgreSQL impossible :', e.message); process.exit(1); });
+    .catch((e: Error) => { console.error('Connexion à PostgreSQL impossible :', e.message); process.exit(1); });
 }

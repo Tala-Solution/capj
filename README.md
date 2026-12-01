@@ -5,7 +5,7 @@ Implémentation du « Cahier des charges – SaaS de gestion de projet agile » 
 
 ## Démarrer (Windows, PostgreSQL local)
 
-Prérequis : Node.js 22.12 ou plus récent, PostgreSQL (16 ou 17) installé.
+Prérequis : Node.js 22.18 ou plus récent (Node exécute directement le TypeScript du serveur), PostgreSQL (16 ou 17) installé.
 
 ```powershell
 npm install              # dépendances : React, Vite, TypeScript, pilote PostgreSQL, envoi d'e-mails
@@ -22,7 +22,7 @@ npm run dev              # développement : http://localhost:3000 (interface rec
 | `npm run dev:web` | Facultatif : serveur Vite sur http://localhost:5173 avec rechargement instantané (garder `npm start` lancé à côté) |
 | `npm run build` | Compile l'interface React dans `dist/` (à faire avant `npm start` en production) |
 | `npm start` | Lance le serveur seul (sert `dist/` et l'API) |
-| `npm run typecheck` | Vérifie les types TypeScript de l'interface |
+| `npm run typecheck` | Vérifie les types TypeScript de l'interface puis du serveur, des scripts et des tests |
 
 Le fichier `.env` contient le mot de passe de la base : il reste sur votre PC et n'est jamais envoyé sur GitHub (`.gitignore`).
 Sur un autre système, copiez `.env.example` en `.env` et lancez `db/create-db.sql` avec `psql -U postgres -v pw=... -f db/create-db.sql`.
@@ -79,21 +79,24 @@ L'abonnement et la facturation sont réservés aux admins, consultation comprise
 
 ## Structure
 
+Tout le projet est en **TypeScript**. Le serveur n'a pas d'étape de compilation : Node exécute les fichiers `.ts` directement ; `npm run typecheck` vérifie les types.
+
 ```
-server/app.js      API REST, droits, temps réel (SSE)
-server/domain.js   offres, modèles, jours ouvrés et fériés, courbe d'avancement
-server/db.js       accès PostgreSQL (requêtes, transactions)
-db/schema.sql      schéma des tables
-db/create-db.sql   création du rôle et des bases
-scripts/           setup-db.ps1 (Windows), migrate.js
-server/http.js     routeur, cookies, en-têtes de sécurité
-server/mailer.js   envoi des e-mails (SMTP)
+server/app.ts      API REST, droits, temps réel (SSE) ; sert l'interface compilée
+server/db.ts       accès PostgreSQL (requêtes, transactions, migrations)
+server/domain.ts   offres, modèles, jours ouvrés et fériés, courbe d'avancement
+server/http.ts     routeur, cookies, en-têtes de sécurité, fichiers statiques
+server/mailer.ts   envoi des e-mails (SMTP)
+server/types.ts    types des tables et du contexte d'une requête
+db/schema.sql      schéma des tables ; db/create-db.sql : rôle et bases
+scripts/           dev.ts (npm run dev), migrate.ts, setup-db.ps1 (Windows)
 web/               interface React + TypeScript (Vite)
   src/main.tsx     point d'entrée ; App.tsx : session et pages
   src/pages/       écrans (projets, tableau, équipe, abonnement, retours…)
   src/ui.tsx       composants communs (boutons, formulaires, fenêtres, notifications)
   public/          logo et police Plus Jakarta Sans
+test/api.test.ts   tests d'acceptation de l'API
+test/e2e-ui.cjs    parcours navigateur (Playwright, facultatif)
+tsconfig.json      types de l'interface ; tsconfig.server.json : serveur, scripts et tests
 dist/              interface compilée (générée, non versionnée)
-test/api.test.js   tests d'acceptation
-test/e2e-ui.js     parcours navigateur (Playwright, facultatif)
 ```

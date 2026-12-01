@@ -1,21 +1,21 @@
 {
   "name": "capj",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "CapJ – SaaS de gestion de projet agile pour petites structures (MVP)",
-  "main": "server/app.js",
+  "main": "server/app.ts",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.18"
   },
   "scripts": {
-    "dev": "node scripts/dev.js",
+    "dev": "node scripts/dev.ts",
     "dev:web": "vite",
     "build": "vite build",
-    "start": "node --env-file-if-exists=.env server/app.js",
-    "typecheck": "tsc --noEmit",
+    "start": "node --env-file-if-exists=.env server/app.ts",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json",
     "db:setup": "powershell -ExecutionPolicy Bypass -File scripts/setup-db.ps1",
-    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.js",
-    "test": "node --env-file-if-exists=.env --test --test-concurrency=1 test/api.test.js"
+    "db:migrate": "node --env-file-if-exists=.env scripts/migrate.ts",
+    "test": "node --env-file-if-exists=.env --test --test-concurrency=1 test/api.test.ts"
   },
   "dependencies": {
     "nodemailer": "^7.0.0",
@@ -25,10 +25,13 @@
   },
   "license": "UNLICENSED",
   "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.11.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.0.0",
     "typescript": "^5.9.0",
     "vite": "^7.1.0"
-  }
+  },
+  "type": "module"
 }

@@ -1,0 +1,64 @@
+// Types partagés du serveur : lignes des tables PostgreSQL et contexte d'une requête.
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+export type Role = 'admin' | 'collaborateur';
+export type PlanKey = 'essai' | 'demarrage' | 'equipe' | 'structure';
+export type Cycle = 'mensuel' | 'annuel';
+
+export interface UserRow {
+  id: number; email: string; name: string; password_hash: string; email_verified: number; verify_token: string | null;
+  theme: 'clair' | 'sombre' | 'auto'; notif_assign: number; notif_daily: number; current_org_id: number | null; created_at: string;
+}
+export interface SessionRow { token: string; user_id: number; last_seen: number }
+export interface LoginAttemptRow { email: string; failures: number; locked_until: number }
+export interface ResetTokenRow { token: string; user_id: number; expires_at: number; used: number }
+export interface OrgRow {
+  id: number; name: string; logo: string | null; plan: PlanKey; billing_cycle: Cycle;
+  sub_status: 'trial' | 'active'; trial_ends_at: number; created_at: string;
+}
+export interface MemberRow { org_id: number; user_id: number; role: Role; joined_at: string; last_access: string | null }
+export interface InvitationRow {
+  id: number; org_id: number; email: string; role: Role; token: string; expires_at: number;
+  status: 'pending' | 'accepted' | 'cancelled'; created_by: number | null;
+}
+export interface ProjectRow {
+  id: number; org_id: number; name: string; description: string; start_date: string; target_date: string;
+  workdays: string; exclude_holidays: number; wip_per_person: number; rules: string; archived: number;
+  deleted_at: number | null; created_at: string;
+}
+export interface ColumnRow {
+  id: number; org_id: number; project_id: number; name: string; position: number; wip_limit: number | null;
+  in_scope: number; is_done: number; is_wip: number; folded: number;
+}
+export interface TicketRow {
+  id: number; org_id: number; project_id: number; column_id: number; title: string; domain_id: number | null;
+  type_id: number | null; size: 'S' | 'M' | 'L' | null; assignee_id: number | null; author_id: number; notes: string;
+  position: number; done_at: string | null; deleted_at: number | null; created_at: string;
+}
+export interface DomainRow { id: number; org_id: number; project_id: number; name: string; decider_id: number | null }
+export interface TicketTypeRow { id: number; org_id: number; project_id: number; name: string }
+export interface DecisionRow {
+  id: number; org_id: number; project_id: number; text: string; reason: string; decider_id: number | null;
+  author_id: number; decided_at: string; deleted_at: number | null;
+}
+export interface FeedbackRow {
+  id: number; user_id: number | null; org_id: number | null; type: string; rating: number | null; message: string;
+  page: string; contact_ok: number; status: string; internal_note: string; created_at: string;
+}
+export interface InvoiceRow { id: number; org_id: number; number: string; plan: PlanKey; cycle: Cycle; amount_ht: number; created_at: string }
+
+// Corps JSON d'une requête : validé champ par champ dans chaque route.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type Body = Record<string, any>;
+
+export interface Ctx {
+  req: IncomingMessage;
+  res: ServerResponse;
+  params: Record<string, string>;
+  query: URLSearchParams;
+  user: UserRow | null;
+  sid?: string;
+  body: Body;
+}
+// Une route renvoie un objet JSON, ou undefined si elle a écrit la réponse elle-même.
+export type Handler = (ctx: Ctx) => Promise<unknown>;

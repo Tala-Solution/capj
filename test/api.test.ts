@@ -1,12 +1,20 @@
 // Tests d'acceptation (section 12 du cahier des charges) : parcours P1 à P4, droits, isolation, temps réel.
 // Lancement : npm test (utilise DATABASE_URL_TEST du fichier .env)
-'use strict';
-const { test, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const http = require('node:http');
-const { createApp } = require('../server/app');
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createApp } from '../server/app.ts';
+import * as D from '../server/domain.ts';
 
-let app, base;
+// Réponses JSON lues librement dans les tests.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Json = any;
+interface Response { status: number; data: Json; headers: Headers }
+interface Client { call(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<Response>; readonly cookie: string }
+
+let app: ReturnType<typeof createApp>;
+let base: string;
 before(async () => {
   // Base de test dédiée, vidée à chaque lancement (jamais la base de travail).
   const url = process.env.DATABASE_URL_TEST;
@@ -14,35 +22,35 @@ before(async () => {
   app = createApp({ databaseUrl: url, dev: true, quiet: true, mailer: null, // jamais d'envoi réel en test
     productAdmins: ['zahir@tala.fr'], feedbackEmail: 'retours@capj.test' });
   await app.db.reset();
-  await new Promise((r) => app.server.listen(0, r));
-  base = `http://localhost:${app.server.address().port}`;
+  await new Promise<void>((r) => app.server.listen(0, r));
+  base = `http://localhost:${(app.server.address() as AddressInfo).port}`;
 });
-after(() => new Promise((r) => app.server.close(r)));
+after(() => new Promise<void>((r) => app.server.close(() => r())));
 
 // Client HTTP avec son propre cookie de session.
-function client() {
+function client(): Client {
   let cookie = '';
-  const call = async (method, path, body, headers = {}) => {
+  const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> => {
     const res = await fetch(base + path, { method, redirect: 'manual', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'capj', cookie, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
     const sc = res.headers.get('set-cookie');
     if (sc) cookie = sc.split(';')[0];
     const text = await res.text();
-    let data; try { data = JSON.parse(text); } catch { data = text; }
+    let data: Json; try { data = JSON.parse(text); } catch { data = text; }
     return { status: res.status, data, headers: res.headers };
   };
   return { call, get cookie() { return cookie; } };
 }
-const lastMail = async (to) => (await client().call('GET', '/api/dev/mails')).data.mails.find((m) => m.to_email === to);
-const tokenIn = (body, key) => new URL(body.match(/https?:\/\/\S+/)[0]).searchParams.get(key);
+const lastMail = async (to: string): Promise<{ subject: string; body: string }> => (await client().call('GET', '/api/dev/mails')).data.mails.find((m: Json) => m.to_email === to);
+const tokenIn = (body: string, key: string) => new URL(body.match(/https?:\/\/\S+/)![0]).searchParams.get(key);
 
-async function signupVerified(name, email) {
+async function signupVerified(name: string, email: string): Promise<Client> {
   const c = client();
   assert.equal((await c.call('POST', '/api/auth/signup', { name, email, password: 'motdepasse1' })).status, 200);
   const t = tokenIn((await lastMail(email)).body, 'token');
   assert.equal((await c.call('GET', `/api/auth/verify?token=${t}`)).status, 302);
   return c;
 }
-async function invite(admin, email, role, name) {
+async function invite(admin: Client, email: string, role: string, name: string): Promise<Client> {
   assert.equal((await admin.call('POST', '/api/org/invitations', { email, role })).status, 200);
   const t = tokenIn((await lastMail(email)).body, 'token');
   const c = client();
@@ -53,7 +61,7 @@ async function invite(admin, email, role, name) {
 }
 
 // ---------- Contexte partagé ----------
-let admin, collab, collab2, projectId, columns;
+let admin: Client, collab: Client, collab2: Client, projectId: number, columns: Record<string, number>;
 
 test('P1 – premier projet : inscription, organisation, projet, saisie rapide, invitation', async () => {
   const c = client();
@@ -71,8 +79,8 @@ test('P1 – premier projet : inscription, organisation, projet, saisie rapide, 
   projectId = p.data.id;
   const board = await c.call('GET', `/api/projects/${projectId}`);
   assert.equal(board.data.tickets.length, 0, 'un modèle ne crée aucun ticket');
-  assert.deepEqual(board.data.columns.map((x) => x.name), ['À faire', 'En cours', 'À tester', 'Fait', 'Plus tard', 'Parking']);
-  columns = Object.fromEntries(board.data.columns.map((x) => [x.name, x.id]));
+  assert.deepEqual(board.data.columns.map((x: Json) => x.name), ['À faire', 'En cours', 'À tester', 'Fait', 'Plus tard', 'Parking']);
+  columns = Object.fromEntries(board.data.columns.map((x: Json) => [x.name, x.id]));
   const titles = Array.from({ length: 10 }, (_, i) => `Ticket ${i + 1}`);
   const q = await c.call('POST', `/api/projects/${projectId}/tickets`, { titles });
   assert.equal(q.data.ids.length, 10);
@@ -102,8 +110,8 @@ test('P3 – une journée : À faire → En cours → À tester → Fait, date �
   assert.equal(back.data.ticket.done_at, null, 'date effacée si le ticket revient en arrière');
   await admin.call('PATCH', `/api/tickets/${t.id}`, { column_id: columns['Fait'] });
   const hist = await admin.call('GET', `/api/tickets/${t.id}/history`);
-  assert.ok(hist.data.entries.some((e) => e.field === 'colonne' && e.new_value === 'Fait' && e.user_name === 'Zahir'));
-  assert.ok(hist.data.entries.some((e) => e.field === 'responsable' && e.new_value === 'Souad'));
+  assert.ok(hist.data.entries.some((e: Json) => e.field === 'colonne' && e.new_value === 'Fait' && e.user_name === 'Zahir'));
+  assert.ok(hist.data.entries.some((e: Json) => e.field === 'responsable' && e.new_value === 'Souad'));
   const dec = await collab.call('POST', `/api/projects/${projectId}/decisions`, { text: 'Paiement en 3 fois en V2', reason: 'Pas indispensable au lancement', decider_id: me });
   assert.equal(dec.status, 200);
   const list = await admin.call('GET', `/api/projects/${projectId}/decisions?q=V2`);
@@ -114,18 +122,18 @@ test('P3 – une journée : À faire → En cours → À tester → Fait, date �
 
 test('Limite « en cours » : alerte, jamais blocage', async () => {
   const board = (await collab2.call('GET', `/api/projects/${projectId}`)).data;
-  const mine = board.tickets.filter((t) => !t.done_at).slice(1, 4);
-  let last;
+  const mine = board.tickets.filter((t: Json) => !t.done_at).slice(1, 4);
+  let last: Response | undefined;
   for (const t of mine) last = await collab2.call('PATCH', `/api/tickets/${t.id}`, { assignee_id: board.me, column_id: columns['En cours'] });
-  assert.equal(last.status, 200, 'pas de blocage');
-  assert.ok(last.data.warnings.some((w) => w.includes('limite 2')), 'alerte au 3e ticket en cours');
+  assert.equal(last?.status, 200, 'pas de blocage');
+  assert.ok(last?.data.warnings.some((w: Json) => w.includes('limite 2')), 'alerte au 3e ticket en cours');
 });
 
 test('Critère : un collaborateur ne supprime ni projet, ni n\'invite, ni ne retire un membre (API directe)', async () => {
   assert.equal((await collab.call('DELETE', `/api/projects/${projectId}`, { confirm_name: 'Lancement' })).status, 403);
   assert.equal((await collab.call('POST', '/api/org/invitations', { email: 'x@y.fr', role: 'collaborateur' })).status, 403);
   const members = (await admin.call('GET', '/api/org')).data.members;
-  const leo = members.find((m) => m.email === 'leo@tala.fr');
+  const leo = members.find((m: Json) => m.email === 'leo@tala.fr');
   assert.equal((await collab.call('DELETE', `/api/org/members/${leo.id}`)).status, 403);
   assert.equal((await collab.call('PATCH', `/api/org/members/${leo.id}`, { role: 'admin' })).status, 403);
   assert.equal((await collab.call('POST', '/api/org/billing/subscribe', { plan: 'equipe', card: '4242424242424242' })).status, 403);
@@ -137,7 +145,7 @@ test('Critère : un collaborateur ne supprime ni projet, ni n\'invite, ni ne ret
 
 test('Critère : un collaborateur ne supprime que ses propres tickets ; annulation possible', async () => {
   const mine = await collab.call('POST', `/api/projects/${projectId}/tickets`, { title: 'Ticket de Souad' });
-  const adminTicket = (await admin.call('GET', `/api/projects/${projectId}`)).data.tickets.find((t) => t.title === 'Ticket 5');
+  const adminTicket = (await admin.call('GET', `/api/projects/${projectId}`)).data.tickets.find((t: Json) => t.title === 'Ticket 5');
   assert.equal((await collab.call('DELETE', `/api/tickets/${adminTicket.id}`)).status, 403);
   assert.equal((await collab.call('DELETE', `/api/tickets/${mine.data.ids[0]}`)).status, 200);
   assert.equal((await collab.call('POST', `/api/tickets/${mine.data.ids[0]}/restore`)).status, 200);
@@ -151,7 +159,7 @@ test('Critère : une organisation ne voit jamais les données d\'une autre', asy
   const t = board.tickets[0];
   const d = (await admin.call('GET', `/api/projects/${projectId}/decisions`)).data.decisions[0];
   const col = board.columns[0];
-  const checks = [
+  const checks: [string, string, unknown?][] = [
     ['GET', `/api/projects/${projectId}`], ['PATCH', `/api/projects/${projectId}`, { name: 'pirate' }], ['DELETE', `/api/projects/${projectId}`, { confirm_name: 'Lancement' }],
     ['POST', `/api/projects/${projectId}/duplicate`], ['GET', `/api/projects/${projectId}/decisions`], ['POST', `/api/projects/${projectId}/decisions`, { text: 'x' }],
     ['POST', `/api/projects/${projectId}/tickets`, { title: 'x' }], ['PATCH', `/api/tickets/${t.id}`, { title: 'pirate' }], ['DELETE', `/api/tickets/${t.id}`],
@@ -182,14 +190,14 @@ test('Critère : le dernier admin ne peut être ni retiré ni rétrogradé (RG-0
 
 test('P4 – gérer l\'équipe : changer un rôle, retirer un membre (tickets « Non assigné », RG-03/RG-04)', async () => {
   const org = (await admin.call('GET', '/api/org')).data;
-  const leo = org.members.find((m) => m.email === 'leo@tala.fr');
+  const leo = org.members.find((m: Json) => m.email === 'leo@tala.fr');
   const leoTicket = await collab2.call('POST', `/api/projects/${projectId}/tickets`, { title: 'Créé par Léo', assignee_id: leo.id });
   assert.equal((await admin.call('PATCH', `/api/org/members/${leo.id}`, { role: 'admin' })).status, 200);
   assert.equal((await admin.call('PATCH', `/api/org/members/${leo.id}`, { role: 'collaborateur' })).status, 200);
   assert.equal((await admin.call('DELETE', `/api/org/members/${leo.id}`)).status, 200);
   const board = (await admin.call('GET', `/api/projects/${projectId}`)).data;
-  assert.equal(board.tickets.filter((t) => t.assignee_id === leo.id).length, 0, 'tickets passés « Non assigné »');
-  const t = board.tickets.find((x) => x.id === leoTicket.data.ids[0]);
+  assert.equal(board.tickets.filter((t: Json) => t.assignee_id === leo.id).length, 0, 'tickets passés « Non assigné »');
+  const t = board.tickets.find((x: Json) => x.id === leoTicket.data.ids[0]);
   assert.equal(t.author_id, leo.id, 'auteur d\'origine conservé');
   const hist = (await admin.call('GET', `/api/tickets/${t.id}/history`)).data;
   assert.equal(hist.author, 'Léo');
@@ -199,11 +207,11 @@ test('P4 – gérer l\'équipe : changer un rôle, retirer un membre (tickets «
 
 test('Temps réel : un déplacement apparaît chez un autre membre en moins de 2 secondes', async () => {
   const board = (await admin.call('GET', `/api/projects/${projectId}`)).data;
-  const t = board.tickets.find((x) => x.column_id === columns['À faire']);
-  const received = new Promise((resolve, reject) => {
+  const t = board.tickets.find((x: Json) => x.column_id === columns['À faire']);
+  const received = new Promise<number>((resolve, reject) => {
     const req = http.get(`${base}/api/projects/${projectId}/events`, { headers: { cookie: collab.cookie } }, (res) => {
       res.setEncoding('utf8');
-      res.on('data', (chunk) => { if (chunk.includes('"changed"')) { resolve(Date.now()); req.destroy(); } });
+      res.on('data', (chunk: string) => { if (chunk.includes('"changed"')) { resolve(Date.now()); req.destroy(); } });
     });
     req.on('error', () => {});
     setTimeout(() => reject(new Error('aucun événement reçu')), 3000);
@@ -274,7 +282,6 @@ test('Sécurité : mot de passe oublié (usage unique), limitation des tentative
 });
 
 test('Jours ouvrés : week-ends et jours fériés français exclus', () => {
-  const D = require('../server/domain');
   const p = { workdays: '1,2,3,4,5', exclude_holidays: 1 };
   assert.equal(D.isWorkday('2026-12-25', p), false); // Noël
   assert.equal(D.isWorkday('2027-03-29', p), false); // lundi de Pâques 2027
@@ -285,7 +292,6 @@ test('Jours ouvrés : week-ends et jours fériés français exclus', () => {
 });
 
 test('Courbe : alerte si le réel dépasse l\'idéal 2 jours ouvrés de suite', () => {
-  const D = require('../server/domain');
   const p = { start_date: '2026-11-30', target_date: '2026-12-11', workdays: '1,2,3,4,5', exclude_holidays: 1 };
   const tickets = Array.from({ length: 10 }, () => ({ created_at: '2026-11-30 08:00:00', done_at: null, in_scope: 1 }));
   assert.equal(D.burndown(p, tickets, '2026-12-03').alert, true);
@@ -318,7 +324,7 @@ test('Retours utilisateurs : envoi, suivi, notification, vue réservée à l\'é
   assert.equal((await admin.call('GET', '/api/me')).data.is_product_admin, true);
   const all = (await admin.call('GET', '/api/feedback')).data;
   assert.equal(all.stats.total, 2); assert.equal(all.stats.moyenne, 4);
-  assert.equal(all.feedback.find((f) => f.message === 'Sans recontact svp').user_email, null, 'e-mail masqué sans accord');
+  assert.equal(all.feedback.find((f: Json) => f.message === 'Sans recontact svp').user_email, null, 'e-mail masqué sans accord');
   assert.equal((await admin.call('PATCH', `/api/feedback/${r.data.id}`, { status: 'en_cours', internal_note: 'Prévu pour la V2' })).status, 200);
   assert.equal((await admin.call('PATCH', `/api/feedback/${r.data.id}`, { status: 'faux' })).status, 400);
   assert.equal((await admin.call('GET', '/api/feedback?status=en_cours')).data.feedback.length, 1);
