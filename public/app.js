@@ -29,8 +29,22 @@ function h(tag, attrs, ...children) {
     else el.setAttribute(k, v);
   }
   for (const c of children.flat(Infinity)) if (c !== null && c !== undefined && c !== false) el.append(c.nodeType ? c : String(c));
+  // Bouton d'action (style du site TALA) : flèche dont le chevron s'allonge au survol.
+  if ((tag === 'button' || tag === 'a') && /\bprimary\b/.test(attrs?.class || '') && !attrs['data-no-arrow'] && !/^\+/.test(el.textContent.trim())) el.append(arrowIcon());
   return el;
 }
+function arrowIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(ns, 'svg');
+  s.setAttribute('class', 'fleche'); s.setAttribute('aria-hidden', 'true');
+  s.setAttribute('width', '15'); s.setAttribute('height', '15'); s.setAttribute('viewBox', '0 0 24 24');
+  for (const [cls, d] of [['trait', 'M4 12h14'], ['chevron', 'M12 6l6 6-6 6']]) {
+    const p = document.createElementNS(ns, 'path'); p.setAttribute('class', cls); p.setAttribute('d', d); s.append(p);
+  }
+  return s;
+}
+// Petit intitulé de section (trait dégradé + majuscules violettes), comme sur tala-solution.com.
+const pastille = (text) => h('div', { class: 'pastille' }, text);
 const svg = (tag, attrs, ...children) => {
   const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
@@ -186,7 +200,7 @@ function layout(content, active) {
 // Authentification
 // ===================================================================
 function authShell(title, ...content) {
-  return h('main', { id: 'main', class: 'auth' }, h('div', { class: 'brand' }, h('img', { src: '/logo.svg', alt: '' }), 'CapJ'), h('div', { class: 'card' }, h('h1', {}, title), content));
+  return h('main', { id: 'main', class: 'auth' }, h('div', { class: 'brand' }, h('img', { src: '/logo.svg', alt: '' }), 'CapJ'), h('div', { class: 'card' }, pastille('Gestion de projet'), h('h1', {}, title), content));
 }
 function afterLogin(params) { navigate(params.get('suite') || '/'); }
 
@@ -280,6 +294,7 @@ async function viewProjects() {
     h('div', { class: 'small muted', style: 'margin-top:4px' }, `${p.done} / ${p.total} tickets faits (${p.pct} %)`));
   const ro = state.org.read_only;
   return layout(h('div', {},
+    pastille(state.org.name),
     h('div', { class: 'row', style: 'margin-bottom:14px' }, h('h1', { style: 'margin:0' }, 'Projets'), h('span', { class: 'spacer' }),
       ro ? null : h('button', { class: 'primary', onclick: () => newProjectDialog(templates) }, '+ Nouveau projet')),
     active.length ? h('div', { class: 'grid' }, active.map(card))
@@ -753,7 +768,7 @@ async function viewTeam() {
     } }, 'Supprimer l\'organisation')) : null;
 
   return layout(h('div', { class: 'stack' },
-    h('h1', {}, 'Équipe'),
+    h('div', {}, pastille(state.org.name), h('h1', {}, 'Équipe')),
     h('div', { class: 'card', style: 'overflow-x:auto' }, h('table', { class: 'list' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Membre'), h('th', {}, 'Rôle'), h('th', {}, 'Arrivée'), h('th', {}, 'Dernier accès'), h('th', {}, ''))), h('tbody', {}, rows)),
     h('p', { class: 'small muted' }, 'Admin : peut tout faire. Collaborateur : tout sauf supprimer un projet, gérer les membres et supprimer les tickets des autres.')),
@@ -794,10 +809,10 @@ async function viewBilling() {
     : b.sub_status === 'trial' ? h('div', { class: 'notice' }, `Essai gratuit jusqu'au ${fmtTs(b.trial_ends_at)} (5 membres, 1 projet).`)
       : h('div', { class: 'notice' }, `Offre active : ${b.plans.find((p) => p.key === b.plan)?.label} (${b.billing_cycle}).`);
   return layout(h('div', { class: 'stack' },
-    h('h1', {}, 'Abonnement'), status,
+    h('div', {}, pastille('Votre offre'), h('h1', {}, 'Abonnement')), status,
     h('p', { class: 'small muted' }, `Utilisation : ${b.usage.members} membres, ${b.usage.pending} invitation(s) en attente, ${b.usage.projects} projet(s) actif(s). Un projet archivé ne compte pas.`),
     h('div', { class: 'row', role: 'group', 'aria-label': 'Rythme de paiement' },
-      ['mensuel', 'annuel'].map((c) => h('button', { class: c === cycle ? 'primary' : '', 'aria-pressed': String(c === cycle), onclick: (e) => { cycle = c; e.currentTarget.parentElement.querySelectorAll('button').forEach((x) => { x.classList.toggle('primary', x.textContent.toLowerCase().startsWith(c)); x.setAttribute('aria-pressed', String(x.textContent.toLowerCase().startsWith(c))); }); drawPlans(); } }, c === 'mensuel' ? 'Mensuel' : 'Annuel (2 mois offerts)'))),
+      ['mensuel', 'annuel'].map((c) => h('button', { class: c === cycle ? 'primary' : '', 'data-no-arrow': 'true', 'aria-pressed': String(c === cycle), onclick: (e) => { cycle = c; e.currentTarget.parentElement.querySelectorAll('button').forEach((x) => { x.classList.toggle('primary', x.textContent.toLowerCase().startsWith(c)); x.setAttribute('aria-pressed', String(x.textContent.toLowerCase().startsWith(c))); }); drawPlans(); } }, c === 'mensuel' ? 'Mensuel' : 'Annuel (2 mois offerts)'))),
     plansBox,
     h('div', { class: 'card' }, h('h2', {}, 'Factures'), b.invoices.length ? h('table', { class: 'list' }, h('tbody', {}, b.invoices.map((i) => h('tr', {},
       h('td', {}, i.number), h('td', {}, fmtDate(i.created_at)), h('td', {}, `${i.amount_ht.toFixed(2)} € HT`), h('td', {}, h('a', { href: `/api/org/invoices/${i.id}`, target: '_blank', rel: 'noopener' }, 'Télécharger'))))))

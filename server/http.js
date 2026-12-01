@@ -74,7 +74,11 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 function serveStatic(root, req, res, pathname) {
   let file = path.normalize(path.join(root, pathname));
   if (!file.startsWith(root)) { res.writeHead(403); return res.end(); }
-  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html'); // routes de l'application
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+    // Fichier demandé (avec extension) absent : 404 ; sinon c'est une page de l'application.
+    if (path.extname(pathname)) { res.writeHead(404, SECURITY_HEADERS); return res.end(); }
+    file = path.join(root, 'index.html');
+  }
   const ext = path.extname(file);
   res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300', ...SECURITY_HEADERS });
   fs.createReadStream(file).pipe(res);
