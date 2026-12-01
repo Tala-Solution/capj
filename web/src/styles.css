@@ -55,7 +55,6 @@ h1 { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; } h2 { font-s
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .spacer { flex: 1; }
 .stack > * + * { margin-top: 12px; }
-.hidden { display: none !important; }
 
 /* Boutons et champs */
 button, .btn { font: inherit; font-weight: 600; cursor: pointer; border-radius: var(--rayon-pilule); border: 1px solid var(--field-border); background: var(--surface); color: var(--text); padding: 8px 16px; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; transition: background-color .2s, color .2s, border-color .2s, transform .2s; }

@@ -1,5 +1,6 @@
 // Vérification de l'interface (Playwright) : parcours P1, tableau, clavier, temps réel, mobile 360 px.
-// Usage : PORT=3456 node server/app.js  puis  node test/e2e-ui.js http://localhost:3456 <dossier-captures>
+// Usage : npm run build, puis PORT=3456 npm start, puis node test/e2e-ui.js http://localhost:3456 <dossier-captures>
+// (nécessite Playwright : npm install -D playwright && npx playwright install chromium)
 const { chromium } = require('playwright');
 const base = process.argv[2] || 'http://localhost:3000';
 const out = process.argv[3] || '/tmp';

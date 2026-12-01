@@ -51,12 +51,14 @@ Paiement de démonstration : carte `4242 4242 4242 4242` (acceptée), `4000 0000
 | Journal des décisions (recherche), règles du jeu modifiables, décideur par domaine | ✅ |
 | Modèles (Vierge, Logiciel, Lancement, Événement, Marketing), duplication de structure, archivage | ✅ |
 | Temps réel (< 2 s) et indicateur de présence | ✅ (SSE) |
-| E-mails : invitation, ticket assigné, résumé quotidien, préférences par utilisateur | ✅ (boîte simulée) |
+| E-mails : invitation, ticket assigné, résumé quotidien, préférences par utilisateur | ✅ (SMTP Hostinger, sinon simulés) |
 | Abonnement : essai 30 j, offres, annuel = 2 mois offerts, factures, lecture seule en fin d'essai | ✅ (paiement simulé) |
-| Filtres mémorisés, annulation 5 s (déplacement, suppression), thèmes clair / sombre / auto | ✅ |
+| Filtres mémorisés, annulation 5 s (déplacement, suppression), thèmes clair (par défaut) / sombre / auto | ✅ |
+| Retours utilisateurs (« Donner mon avis ») avec vue équipe produit | ✅ |
 | RGPD : export JSON de l'organisation, suppression définitive, corbeille projets 30 jours | ✅ |
 
 Les règles RG-01 à RG-07 sont appliquées **côté serveur** et couvertes par les tests (`test/api.test.js`).
+L'abonnement et la facturation sont réservés aux admins, consultation comprise (validé le 1er décembre 2026).
 
 ## Avant la mise en production (à brancher)
 
@@ -73,7 +75,7 @@ Les règles RG-01 à RG-07 sont appliquées **côté serveur** et couvertes par 
 - Un utilisateur **peut appartenir à plusieurs organisations** (sélecteur dans la barre du haut).
 - **Pas de rôle « lecteur »** au MVP.
 - Le **collaborateur peut créer des projets**, conformément au tableau des droits.
-- Mots de passe hachés en **scrypt** (natif Node, équivalent à bcrypt/Argon2), car aucune bibliothèque externe n'est utilisée.
+- Mots de passe hachés en **scrypt** (intégré à Node, équivalent à bcrypt/Argon2) : pas de dépendance supplémentaire.
 
 ## Structure
 
