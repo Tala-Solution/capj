@@ -1,0 +1,75 @@
+// Types des données renvoyées par l'API CapJ.
+
+export type Role = 'admin' | 'collaborateur';
+export type Theme = 'clair' | 'sombre' | 'auto';
+
+export interface User {
+  id: number; name: string; email: string; email_verified: boolean; theme: Theme;
+  notif_assign: boolean; notif_daily: boolean; current_org_id: number | null;
+}
+export interface OrgSummary { id: number; name: string; logo: string | null; role: Role }
+export interface CurrentOrg {
+  id: number; name: string; logo: string | null; role: Role; plan: string;
+  sub_status: 'trial' | 'active'; trial_ends_at: number; read_only: boolean;
+}
+export interface MeResponse { user: User | null; orgs?: OrgSummary[]; org?: CurrentOrg | null; dev?: boolean; is_product_admin?: boolean }
+
+export interface ProjectSummary {
+  id: number; name: string; description: string; start_date: string; target_date: string; archived: boolean;
+  days_left: number; workdays_left: number; done: number; total: number; pct: number;
+}
+export interface Template { key: string; label: string }
+
+export interface Project {
+  id: number; org_id: number; name: string; description: string; start_date: string; target_date: string;
+  workdays: string; exclude_holidays: boolean; wip_per_person: number; rules: string; archived: boolean;
+}
+export interface Column {
+  id: number; project_id: number; name: string; position: number; wip_limit: number | null;
+  in_scope: number; is_done: number; is_wip: number; folded: number;
+}
+export interface Ticket {
+  id: number; project_id: number; column_id: number; title: string; domain_id: number | null; type_id: number | null;
+  size: 'S' | 'M' | 'L' | null; assignee_id: number | null; author_id: number; notes: string; position: number;
+  done_at: string | null; created_at: string;
+}
+export interface Member { id: number; name: string; role: Role }
+export interface Domain { id: number; name: string; decider_id: number | null }
+export interface TicketType { id: number; name: string }
+export interface BurndownPoint { day: string; ideal: number; actual: number | null }
+export interface Filters { assignee: string; domain: string; type: string; text: string }
+
+export interface Board {
+  project: Project; summary: ProjectSummary;
+  burndown: { points: BurndownPoint[]; total: number; alert: boolean };
+  columns: Column[]; tickets: Ticket[]; members: Member[]; domains: Domain[]; types: TicketType[];
+  wip: { per_person: Record<string, number>; limit: number };
+  role: Role; me: number; read_only: boolean; filters: Partial<Filters> | null;
+}
+export interface HistoryEntry { id: number; field: string; old_value: string | null; new_value: string | null; at: string; user_name: string | null }
+export interface Decision {
+  id: number; text: string; reason: string; decided_at: string; decider_name: string | null; author_name: string | null; can_delete: boolean;
+}
+
+export interface OrgMember { id: number; name: string; email: string; role: Role; joined_at: string; last_access: string | null }
+export interface Invitation { id: number; email: string; role: Role; expires_at: number; status: string }
+export interface PlanInfo { label: string; members: number; projects: number | null; price: number }
+export interface OrgDetails {
+  org: { id: number; name: string; logo: string | null; plan: string; billing_cycle: string; sub_status: string; trial_ends_at: number; read_only: boolean };
+  role: Role; members: OrgMember[]; invitations: Invitation[];
+  usage: { members: number; pending: number; projects: number }; plan: PlanInfo;
+}
+export interface BillingPlan extends PlanInfo { key: string; annual: number }
+export interface Billing {
+  plan: string; billing_cycle: 'mensuel' | 'annuel'; sub_status: string; trial_ends_at: number; read_only: boolean; purge_at: number | null;
+  plans: BillingPlan[]; usage: { members: number; pending: number; projects: number };
+  invoices: { id: number; number: string; plan: string; cycle: string; amount_ht: number; created_at: string }[];
+}
+
+export type FeedbackType = 'suggestion' | 'bug' | 'question' | 'autre';
+export type FeedbackStatus = 'nouveau' | 'en_cours' | 'traite';
+export interface Feedback {
+  id: number; type: FeedbackType; rating: number | null; message: string; page: string; status: FeedbackStatus; created_at: string;
+  user_name?: string | null; user_email?: string | null; org_name?: string | null; internal_note?: string;
+}
+export interface Mail { id: number; to_email: string; subject: string; body: string; created_at: string }

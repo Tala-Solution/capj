@@ -4,6 +4,7 @@
 const http = require('node:http');
 const crypto = require('node:crypto');
 const path = require('node:path');
+const fs = require('node:fs');
 const { openDb } = require('./db');
 const { createMailer } = require('./mailer');
 const D = require('./domain');
@@ -27,7 +28,8 @@ function createApp(opts = {}) {
     .map((e) => e.trim().toLowerCase()).filter(Boolean);
   const feedbackEmail = opts.feedbackEmail ?? process.env.RETOURS_EMAIL ?? '';
   const db = openDb(opts.databaseUrl || process.env.DATABASE_URL);
-  const publicDir = path.join(__dirname, '..', 'public');
+  // Interface React compilée par Vite (« npm run build » ou « npm run dev »).
+  const publicDir = opts.publicDir || path.join(__dirname, '..', 'dist');
   const router = new Router();
 
   // ---------- Accès base (PostgreSQL, voir server/db.js) ----------
@@ -1055,7 +1057,13 @@ function createApp(opts = {}) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local');
     const pathname = url.pathname;
-    if (!pathname.startsWith('/api/')) return serveStatic(publicDir, req, res, pathname);
+    if (!pathname.startsWith('/api/')) {
+      if (!fs.existsSync(path.join(publicDir, 'index.html'))) {
+        res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', ...SECURITY_HEADERS });
+        return res.end('<!doctype html><meta charset="utf-8"><title>CapJ</title><p style="font-family:system-ui;margin:40px">Interface non compilée : lancez <code>npm run build</code> (ou <code>npm run dev</code>), puis rechargez la page.</p>');
+      }
+      return serveStatic(publicDir, req, res, pathname);
+    }
     try {
       const m = router.match(req.method, pathname);
       if (!m) fail(404, 'Route inconnue.');

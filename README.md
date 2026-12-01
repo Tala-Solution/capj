@@ -5,16 +5,24 @@ Implémentation du « Cahier des charges – SaaS de gestion de projet agile » 
 
 ## Démarrer (Windows, PostgreSQL local)
 
-Prérequis : Node.js 22.9 ou plus récent, PostgreSQL (16 ou 17) installé.
+Prérequis : Node.js 22.12 ou plus récent, PostgreSQL (16 ou 17) installé.
 
 ```powershell
-npm install              # installe le pilote PostgreSQL (pg)
+npm install              # dépendances : React, Vite, TypeScript, pilote PostgreSQL, envoi d'e-mails
 npm run db:setup         # crée le rôle capj, les bases capj et capj_test, et le fichier .env
                          # (psql demande le mot de passe du super-utilisateur postgres)
 npm run db:migrate       # crée les tables
-npm test                 # 16 tests d'acceptation, sur la base capj_test (vidée à chaque lancement)
-npm start                # http://localhost:3000
+npm test                 # tests d'acceptation de l'API, sur la base capj_test (vidée à chaque lancement)
+npm run dev              # développement : http://localhost:3000 (interface recompilée à chaque modification)
 ```
+
+| Commande | Rôle |
+|---|---|
+| `npm run dev` | Recompile l'interface à chaque modification et relance le serveur si son code change |
+| `npm run dev:web` | Facultatif : serveur Vite sur http://localhost:5173 avec rechargement instantané (garder `npm start` lancé à côté) |
+| `npm run build` | Compile l'interface React dans `dist/` (à faire avant `npm start` en production) |
+| `npm start` | Lance le serveur seul (sert `dist/` et l'API) |
+| `npm run typecheck` | Vérifie les types TypeScript de l'interface |
 
 Le fichier `.env` contient le mot de passe de la base : il reste sur votre PC et n'est jamais envoyé sur GitHub (`.gitignore`).
 Sur un autre système, copiez `.env.example` en `.env` et lancez `db/create-db.sql` avec `psql -U postgres -v pw=... -f db/create-db.sql`.
@@ -77,7 +85,13 @@ db/schema.sql      schéma des tables
 db/create-db.sql   création du rôle et des bases
 scripts/           setup-db.ps1 (Windows), migrate.js
 server/http.js     routeur, cookies, en-têtes de sécurité
-public/            interface (HTML/CSS/JS natif, sans build)
+server/mailer.js   envoi des e-mails (SMTP)
+web/               interface React + TypeScript (Vite)
+  src/main.tsx     point d'entrée ; App.tsx : session et pages
+  src/pages/       écrans (projets, tableau, équipe, abonnement, retours…)
+  src/ui.tsx       composants communs (boutons, formulaires, fenêtres, notifications)
+  public/          logo et police Plus Jakarta Sans
+dist/              interface compilée (générée, non versionnée)
 test/api.test.js   tests d'acceptation
 test/e2e-ui.js     parcours navigateur (Playwright, facultatif)
 ```

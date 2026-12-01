@@ -1,0 +1,72 @@
+// Abonnement (réservé aux admins) : offres, rythme mensuel / annuel, paiement de démonstration, factures.
+import { useState } from 'react';
+import { api } from '../api';
+import { ApiErrorPage, Layout } from '../Layout';
+import type { Billing, BillingPlan } from '../types';
+import { Button, Field, Form, Loading, Modal, Pastille, useLoad, useToast, val } from '../ui';
+import { fmtDate, fmtTs } from '../util';
+
+export function BillingPage() {
+  const { toast } = useToast();
+  const { data: b, error, reload } = useLoad(() => api<Billing>('GET', '/api/org/billing'), []);
+  const [cycle, setCycle] = useState<'mensuel' | 'annuel' | null>(null);
+  const [paying, setPaying] = useState<BillingPlan | null>(null);
+  if (error) return <ApiErrorPage error={error} />;
+  if (!b) return <Layout active="abonnement"><Loading /></Layout>;
+  const c = cycle ?? b.billing_cycle ?? 'mensuel';
+  const currentLabel = b.plans.find((p) => p.key === b.plan)?.label;
+
+  return (
+    <Layout active="abonnement">
+      <div className="stack">
+        <div><Pastille>Votre offre</Pastille><h1>Abonnement</h1></div>
+        {b.read_only ? <div className="banner-warn">Essai terminé : lecture seule. Données conservées jusqu'au {fmtTs(b.purge_at ?? Date.now())}.</div>
+          : b.sub_status === 'trial' ? <div className="notice">Essai gratuit jusqu'au {fmtTs(b.trial_ends_at)} (5 membres, 1 projet).</div>
+            : <div className="notice">Offre active : {currentLabel} ({b.billing_cycle}).</div>}
+        <p className="small muted">Utilisation : {b.usage.members} membres, {b.usage.pending} invitation(s) en attente, {b.usage.projects} projet(s) actif(s). Un projet archivé ne compte pas.</p>
+        <div className="row" role="group" aria-label="Rythme de paiement">
+          {(['mensuel', 'annuel'] as const).map((k) => (
+            <Button key={k} primary={k === c} noArrow aria-pressed={k === c} onClick={() => setCycle(k)}>{k === 'mensuel' ? 'Mensuel' : 'Annuel (2 mois offerts)'}</Button>
+          ))}
+        </div>
+        <div className="grid">{b.plans.map((p) => {
+          const isCurrent = b.sub_status === 'active' && b.plan === p.key && b.billing_cycle === c;
+          return (
+            <div key={p.key} className={`card plan ${b.plan === p.key && b.sub_status === 'active' ? 'current' : ''}`}>
+              <h2>{p.label}</h2>
+              <div className="price">{c === 'annuel' ? `${p.annual} € HT/an` : `${p.price} € HT/mois`}</div>
+              {c === 'annuel' && <div className="small muted">2 mois offerts</div>}
+              <ul className="small"><li>{p.members} membres</li><li>{p.projects ? `${p.projects} projets actifs` : 'Projets illimités'}</li></ul>
+              {isCurrent ? <span className="pill accent">Offre actuelle</span>
+                : <Button primary onClick={() => setPaying(p)}>{b.sub_status === 'active' ? 'Changer pour cette offre' : 'Choisir'}</Button>}
+            </div>
+          );
+        })}</div>
+        <div className="card">
+          <h2>Factures</h2>
+          {b.invoices.length ? (
+            <table className="list"><tbody>{b.invoices.map((i) => (
+              <tr key={i.id}><td>{i.number}</td><td>{fmtDate(i.created_at)}</td><td>{i.amount_ht.toFixed(2)} € HT</td>
+                <td><a href={`/api/org/invoices/${i.id}`} target="_blank" rel="noopener">Télécharger</a></td></tr>
+            ))}</tbody></table>
+          ) : <p className="muted">Aucune facture pour l'instant.</p>}
+        </div>
+      </div>
+      {paying && (
+        <Modal title="Paiement" onClose={() => setPaying(null)}>
+          <Form onSubmit={async (f) => {
+            await api('POST', '/api/org/billing/subscribe', { plan: paying.key, cycle: c, card: val(f, 'card') });
+            setPaying(null);
+            toast('Abonnement activé. Merci !');
+            reload();
+          }}>
+            <p>Offre {paying.label} – {c === 'annuel' ? `${paying.annual} € HT par an` : `${paying.price} € HT par mois`}.</p>
+            <div className="notice small">Mode démonstration : aucun paiement réel. Carte acceptée : 4242 4242 4242 4242 ; carte refusée : 4000 0000 0000 0002.</div>
+            <Field label="Numéro de carte"><input name="card" inputMode="numeric" autoComplete="off" placeholder="4242 4242 4242 4242" /></Field>
+            <Button type="submit" primary>Payer</Button>
+          </Form>
+        </Modal>
+      )}
+    </Layout>
+  );
+}
