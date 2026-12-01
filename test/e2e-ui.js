@@ -17,8 +17,15 @@ const out = process.argv[3] || '/tmp';
   await a.fill('input[name=name]', 'Zahir');
   await a.fill('input[name=email]', email);
   await a.fill('input[name=password]', 'motdepasse1');
+  // Confirmation différente : l'inscription doit être refusée côté navigateur.
+  await a.fill('input[name=password_confirm]', 'autrechose');
+  await a.click('button[type=submit]');
+  await a.waitForSelector('text=Les deux mots de passe ne sont pas identiques.');
+  console.log('confirmation différente refusée : oui');
+  await a.fill('input[name=password_confirm]', 'motdepasse1');
   await a.click('button[type=submit]');
   await a.waitForURL('**/bienvenue');
+  await a.waitForSelector('text=Bienvenue'); // attendre l'affichage de la page (l'URL change avant le rendu)
   await a.fill('input[name=name]', 'TALA');
   await a.click('button[type=submit]');
   await a.waitForSelector('text=Aucun projet');
@@ -67,6 +74,7 @@ const out = process.argv[3] || '/tmp';
   await b.click('text=Créer mon compte');
   await b.fill('input[name=name]', 'Souad');
   await b.fill('input[name=password]', 'motdepasse1');
+  await b.fill('input[name=password_confirm]', 'motdepasse1');
   await b.click('button[type=submit]');
   await b.waitForSelector('text=Rejoindre l\'équipe');
   await b.click('text=Rejoindre l\'équipe');

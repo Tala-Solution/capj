@@ -69,6 +69,13 @@ function form(attrs, children, onsubmit) {
   });
   return f;
 }
+// Vérifie que les deux saisies du mot de passe sont identiques (contrôle côté navigateur).
+function checkConfirm(f, name, confirmName) {
+  if (val(f, name) !== val(f, confirmName)) {
+    f.elements[confirmName].focus();
+    throw new Error('Les deux mots de passe ne sont pas identiques.');
+  }
+}
 const field = (label, input, hint) => h('div', { class: 'field' }, h('label', { for: input.id }, label), input, hint ? h('div', { class: 'small muted' }, hint) : null);
 let uid = 0; const nid = () => `f${++uid}`;
 const input = (name, attrs = {}) => h('input', { id: nid(), name, ...attrs });
@@ -201,9 +208,10 @@ function viewSignup(params) {
       field('Nom', input('name', { autocomplete: 'name', required: true })),
       field('E-mail', input('email', { type: 'email', autocomplete: 'email', value: params.get('email') || '' })),
       field('Mot de passe', input('password', { type: 'password', autocomplete: 'new-password', minlength: 8 }), '8 caractères minimum.'),
+      field('Confirmer le mot de passe', input('password_confirm', { type: 'password', autocomplete: 'new-password' })),
       h('p', { class: 'small muted' }, 'En créant un compte, vous acceptez les conditions générales et la politique de confidentialité.'),
       h('button', { type: 'submit', class: 'primary', style: 'width:100%;justify-content:center' }, 'Créer mon compte'),
-    ], async (f) => { await api('POST', '/api/auth/signup', { name: val(f, 'name'), email: val(f, 'email'), password: val(f, 'password') }); afterLogin(params); }),
+    ], async (f) => { checkConfirm(f, 'password', 'password_confirm'); await api('POST', '/api/auth/signup', { name: val(f, 'name'), email: val(f, 'email'), password: val(f, 'password') }); afterLogin(params); }),
     h('p', { class: 'small center' }, 'Déjà inscrit ? ', h('a', { href: '/connexion' + location.search, 'data-link': true }, 'Se connecter')));
 }
 
@@ -218,8 +226,10 @@ function viewForgot() {
 
 function viewReset(params) {
   return authShell('Nouveau mot de passe',
-    form({}, [field('Nouveau mot de passe', input('password', { type: 'password', autocomplete: 'new-password' }), '8 caractères minimum.'), h('button', { type: 'submit', class: 'primary' }, 'Enregistrer')],
-      async (f) => { await api('POST', '/api/auth/reset', { token: params.get('token'), password: val(f, 'password') }); toast('Mot de passe modifié. Connectez-vous.'); navigate('/connexion'); }));
+    form({}, [field('Nouveau mot de passe', input('password', { type: 'password', autocomplete: 'new-password' }), '8 caractères minimum.'),
+      field('Confirmer le mot de passe', input('password_confirm', { type: 'password', autocomplete: 'new-password' })),
+      h('button', { type: 'submit', class: 'primary' }, 'Enregistrer')],
+      async (f) => { checkConfirm(f, 'password', 'password_confirm'); await api('POST', '/api/auth/reset', { token: params.get('token'), password: val(f, 'password') }); toast('Mot de passe modifié. Connectez-vous.'); navigate('/connexion'); }));
 }
 
 async function viewInvitation(params) {
@@ -817,8 +827,9 @@ function viewProfile() {
     h('div', { class: 'card' }, h('h2', {}, 'Mot de passe'), form({}, [
       field('Mot de passe actuel', input('current_password', { type: 'password', autocomplete: 'current-password' })),
       field('Nouveau mot de passe', input('new_password', { type: 'password', autocomplete: 'new-password' }), '8 caractères minimum.'),
+      field('Confirmer le nouveau mot de passe', input('new_password_confirm', { type: 'password', autocomplete: 'new-password' })),
       h('button', { type: 'submit' }, 'Changer le mot de passe'),
-    ], async (f) => { await api('PATCH', '/api/me', { current_password: val(f, 'current_password'), new_password: val(f, 'new_password') }); f.reset(); toast('Mot de passe modifié.'); }))));
+    ], async (f) => { checkConfirm(f, 'new_password', 'new_password_confirm'); await api('PATCH', '/api/me', { current_password: val(f, 'current_password'), new_password: val(f, 'new_password') }); f.reset(); toast('Mot de passe modifié.'); }))));
 }
 
 // ===================================================================
