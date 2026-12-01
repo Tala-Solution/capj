@@ -11,7 +11,7 @@ before(async () => {
   // Base de test dédiée, vidée à chaque lancement (jamais la base de travail).
   const url = process.env.DATABASE_URL_TEST;
   if (!url) throw new Error('DATABASE_URL_TEST manquant dans .env');
-  app = createApp({ databaseUrl: url, dev: true, quiet: true });
+  app = createApp({ databaseUrl: url, dev: true, quiet: true, mailer: null }); // jamais d'envoi réel en test
   await app.db.reset();
   await new Promise((r) => app.server.listen(0, r));
   base = `http://localhost:${app.server.address().port}`;

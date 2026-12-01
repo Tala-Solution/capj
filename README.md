@@ -19,7 +19,8 @@ npm start                # http://localhost:3000
 Le fichier `.env` contient le mot de passe de la base : il reste sur votre PC et n'est jamais envoyé sur GitHub (`.gitignore`).
 Sur un autre système, copiez `.env.example` en `.env` et lancez `db/create-db.sql` avec `psql -U postgres -v pw=... -f db/create-db.sql`.
 
-En développement, les e-mails ne partent pas :
+**E-mails** : pour les envoyer réellement, renseignez dans `.env` les lignes `SMTP_*` (voir `.env.example`, configuré pour Hostinger : `smtp.hostinger.com`, port 465). Au démarrage, `npm start` affiche « Envoi d'e-mails actif » si la connexion SMTP fonctionne.
+Sans configuration SMTP, les e-mails ne partent pas :
 ils s'affichent dans la console et dans le menu **E-mails (dév.)**. C'est là que vous trouverez le lien de confirmation de l'adresse et les invitations.
 Cette page permet aussi de simuler la fin de l'essai et d'envoyer le résumé quotidien.
 
@@ -50,7 +51,7 @@ Les règles RG-01 à RG-07 sont appliquées **côté serveur** et couvertes par 
 ## Avant la mise en production (à brancher)
 
 1. **Paiement** : remplacer `POST /api/org/billing/subscribe` par Stripe Checkout + webhooks (TVA, prorata, vraies factures).
-2. **E-mails** : remplacer `sendMail()` (`server/app.js`) par un prestataire transactionnel hébergé en UE.
+2. **E-mails** : l'envoi passe aujourd'hui par la boîte Hostinger (SMTP). Pour la production, passer à un prestataire d'e-mails transactionnels hébergé en UE (meilleure délivrabilité, SPF/DKIM/DMARC) : il suffit de changer les variables `SMTP_*`.
 3. **Connexion Google** : prévue au cahier des charges, non incluse (elle demande un compte Google Cloud et une configuration OAuth).
 4. **Base de données** : PostgreSQL (schéma dans `db/schema.sql`). Pour la production, une base managée hébergée dans l'UE ; ajouter l'isolation au niveau de la base (row-level security) en plus des contrôles du serveur.
 5. **Hébergement UE** en HTTPS (Scaleway, OVHcloud, Clever Cloud), avec `NODE_ENV=production` et `APP_URL=https://…`. Ajouter une sauvegarde quotidienne et une alerte de disponibilité.

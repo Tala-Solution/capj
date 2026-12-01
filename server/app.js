@@ -5,6 +5,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { openDb } = require('./db');
+const { createMailer } = require('./mailer');
 const D = require('./domain');
 const { fail, HttpError, Router, readJson, parseCookies, sendJson, serveStatic, SECURITY_HEADERS } = require('./http');
 
@@ -47,10 +48,19 @@ function createApp(opts = {}) {
     if (typeof pw !== 'string' || pw.length < 8) fail(400, 'Le mot de passe doit contenir au moins 8 caractères.');
   }
 
-  // ---------- E-mails (boîte d'envoi simulée : à brancher sur un prestataire UE en production) ----------
+  // ---------- E-mails ----------
+  // Envoi réel par SMTP si configuré dans .env (voir server/mailer.js) ; opts.mailer = null le coupe (tests).
+  // En développement, chaque e-mail est aussi gardé dans la boîte « E-mails (dév.) ».
+  const mailer = opts.mailer !== undefined ? opts.mailer : createMailer();
   async function sendMail(to, subject, body) {
-    await run('INSERT INTO mails (to_email, subject, body) VALUES (?,?,?)', to, subject, body);
+    if (dev) await run('INSERT INTO mails (to_email, subject, body) VALUES (?,?,?)', to, subject, body);
     if (dev && !opts.quiet) console.log(`\n📧 À : ${to}\n   Objet : ${subject}\n   ${body.split('\n').join('\n   ')}\n`);
+    if (mailer) {
+      // Envoi en arrière-plan : la réponse à l'utilisateur n'attend pas le serveur de messagerie.
+      mailer.send({ to, subject, text: body })
+        .then(() => { if (!opts.quiet) console.log(`✅ E-mail envoyé à ${to}`); })
+        .catch((e) => console.error(`❌ Échec de l'envoi à ${to} : ${e.message}`));
+    }
   }
 
   // ---------- Temps réel : abonnés SSE par projet ----------
@@ -994,14 +1004,19 @@ function createApp(opts = {}) {
   timer.unref();
   server.on('close', () => { clearInterval(timer); for (const set of streams.values()) for (const c of set) c.res.end(); db.close().catch(() => {}); });
 
-  return { server, db, purgeTrash, dailyDigest };
+  return { server, db, mailer, purgeTrash, dailyDigest };
 }
 
 module.exports = { createApp };
 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
-  const { server, db } = createApp({ secureCookies: process.env.NODE_ENV === 'production' });
+  const { server, db, mailer } = createApp({ secureCookies: process.env.NODE_ENV === 'production' });
+  if (mailer) {
+    mailer.verify()
+      .then(() => console.log(`✉️  Envoi d'e-mails actif (expéditeur : ${mailer.from}).`))
+      .catch((e) => console.error(`❌ Connexion SMTP impossible : ${e.message}. Vérifiez SMTP_* dans .env.`));
+  } else console.log("✉️  Envoi d'e-mails non configuré : les e-mails sont visibles dans le menu « E-mails (dév.) ».");
   db.migrate() // crée les tables manquantes (idempotent)
     .then(() => server.listen(port, () => console.log(`CapJ démarré sur http://localhost:${port}`)))
     .catch((e) => { console.error('Connexion à PostgreSQL impossible :', e.message); process.exit(1); });
