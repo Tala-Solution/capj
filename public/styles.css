@@ -176,3 +176,20 @@ dialog .dbody { padding: 18px; overflow: auto; max-height: calc(92vh - 60px); }
   .countdown { font-size: 1.6rem; }
   .topbar { padding: 8px 12px; }
 }
+
+/* Retours utilisateurs */
+.lien-avis { font-weight: 600; font-size: .9375rem; color: var(--accent); text-decoration: none; padding: 6px 12px; border-radius: var(--rayon-pilule); border: 1px solid var(--accent-border); }
+.lien-avis:hover, .lien-avis.active { background: var(--accent-soft); }
+.legende { font-weight: 600; font-size: .88rem; margin-bottom: 6px; }
+.choix { display: flex; flex-wrap: wrap; gap: 8px; }
+.choix-pilule { margin: 0; font-weight: 600; cursor: pointer; }
+.choix-pilule input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.choix-pilule span { display: inline-block; padding: 7px 14px; border: 1px solid var(--field-border); border-radius: var(--rayon-pilule); background: var(--surface); transition: background-color .2s, border-color .2s, color .2s; }
+.choix-pilule input:checked + span { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.choix-pilule input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.etoiles { display: flex; gap: 2px; }
+.etoile { border: 0; background: transparent; font-size: 1.6rem; line-height: 1; padding: 2px 4px; color: var(--field-border); }
+.etoile:hover, .etoile.on { color: #F5A524; border: 0; }
+.pill.statut-nouveau { background: var(--accent-soft); color: var(--accent); }
+.pill.statut-en_cours { background: var(--warn-soft); color: var(--warn); }
+.pill.statut-traite { background: #E7F6EC; color: var(--ok); }

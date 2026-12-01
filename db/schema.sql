@@ -182,3 +182,19 @@ CREATE INDEX IF NOT EXISTS idx_history_ticket ON history(ticket_id, org_id);
 CREATE INDEX IF NOT EXISTS idx_projects_org ON projects(org_id);
 CREATE INDEX IF NOT EXISTS idx_members_user ON members(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+-- Retours des utilisateurs sur l'application (bugs, suggestions, questions).
+CREATE TABLE IF NOT EXISTS feedback (
+  id SERIAL PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  org_id INTEGER REFERENCES orgs(id) ON DELETE SET NULL,
+  type TEXT NOT NULL CHECK (type IN ('suggestion','bug','question','autre')),
+  rating INTEGER CHECK (rating BETWEEN 1 AND 5),           -- note de satisfaction facultative
+  message TEXT NOT NULL,
+  page TEXT NOT NULL DEFAULT '',                            -- écran concerné
+  contact_ok INTEGER NOT NULL DEFAULT 1,                    -- accepte d'être recontacté
+  status TEXT NOT NULL DEFAULT 'nouveau' CHECK (status IN ('nouveau','en_cours','traite')),
+  internal_note TEXT NOT NULL DEFAULT '',                   -- visible seulement par l'équipe produit
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback(user_id);

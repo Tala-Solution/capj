@@ -115,7 +115,7 @@ function applyTheme() { document.documentElement.dataset.theme = state.me?.theme
 
 async function loadMe() {
   const r = await api('GET', '/api/me');
-  state.me = r.user; state.org = r.org; state.orgs = r.orgs || []; state.dev = r.dev;
+  state.me = r.user; state.org = r.org; state.orgs = r.orgs || []; state.dev = r.dev; state.productAdmin = !!r.is_product_admin;
   applyTheme();
 }
 
@@ -158,6 +158,7 @@ async function route() {
     else if (path === '/abonnement') view = await viewBilling();
     else if (path === '/profil') view = viewProfile();
     else if (path === '/corbeille') view = await viewTrash();
+    else if (path === '/retours') view = await viewFeedback();
     else if (path === '/dev/mails' && state.dev) view = await viewMails();
     else view = layout(h('div', { class: 'card narrow center' }, h('h1', {}, 'Page introuvable'), h('a', { href: '/', 'data-link': true }, 'Retour aux projets')));
     app.replaceChildren(view);
@@ -185,6 +186,7 @@ function layout(content, active) {
       link('/', 'Projets', 'projets'), link('/equipe', 'Équipe', 'equipe'), isAdmin ? link('/abonnement', 'Abonnement', 'abonnement') : null,
       isAdmin ? link('/corbeille', 'Corbeille', 'corbeille') : null, state.dev ? link('/dev/mails', 'E-mails (dév.)', 'mails') : null) : null,
     h('span', { class: 'spacer' }),
+    h('a', { href: '/retours', 'data-link': true, class: `lien-avis ${active === 'retours' ? 'active' : ''}` }, 'Donner mon avis'),
     h('a', { href: '/profil', 'data-link': true, class: 'row', style: 'text-decoration:none;color:inherit', title: 'Mon profil' }, h('span', { class: 'avatar' }, initials(state.me?.name)), h('span', { class: 'small' }, state.me?.name)),
     h('button', { class: 'ghost small', onclick: async () => { await api('POST', '/api/auth/logout'); navigate('/connexion'); } }, 'Déconnexion'));
   const banners = [];
@@ -846,6 +848,95 @@ function viewProfile() {
       field('Confirmer le nouveau mot de passe', input('new_password_confirm', { type: 'password', autocomplete: 'new-password' })),
       h('button', { type: 'submit' }, 'Changer le mot de passe'),
     ], async (f) => { checkConfirm(f, 'new_password', 'new_password_confirm'); await api('PATCH', '/api/me', { current_password: val(f, 'current_password'), new_password: val(f, 'new_password') }); f.reset(); toast('Mot de passe modifié.'); }))));
+}
+
+// ===================================================================
+// Retours utilisateurs : formulaire, mes retours, vue de l'équipe produit
+// ===================================================================
+const FEEDBACK_TYPES = [['suggestion', 'Suggestion'], ['bug', 'Problème / bug'], ['question', 'Question'], ['autre', 'Autre']];
+const FEEDBACK_STATUS = { nouveau: 'Nouveau', en_cours: 'En cours', traite: 'Traité' };
+const FEEDBACK_PAGES = ['Général', 'Tableau', 'Tickets', 'Pilotage', 'Décisions', 'Règles du jeu', 'Réglages du projet', 'Équipe', 'Abonnement', 'Profil', 'Inscription / connexion'];
+const typeLabel = (t) => (FEEDBACK_TYPES.find(([k]) => k === t) || [t, t])[1];
+const stars = (n) => (n ? '★'.repeat(n) + '☆'.repeat(5 - n) : '—');
+
+async function viewFeedback() {
+  const { feedback: mine } = await api('GET', '/api/feedback/mine');
+  let rating = null;
+
+  // Type de retour : boutons radio présentés en pilules.
+  const typeGroup = h('div', { class: 'choix', role: 'radiogroup', 'aria-label': 'Type de retour' },
+    FEEDBACK_TYPES.map(([v, l], i) => h('label', { class: 'choix-pilule' }, h('input', { type: 'radio', name: 'type', value: v, checked: i === 0 }), h('span', {}, l))));
+  // Note de 1 à 5 (facultative), utilisable au clavier.
+  const starBox = h('div', { class: 'etoiles', role: 'radiogroup', 'aria-label': 'Note de satisfaction, de 1 à 5' });
+  const drawStars = () => starBox.replaceChildren(...[1, 2, 3, 4, 5].map((n) => h('button', {
+    type: 'button', class: `etoile ${rating && n <= rating ? 'on' : ''}`, role: 'radio', 'aria-checked': String(rating === n), 'aria-label': `${n} sur 5`,
+    onclick: () => { rating = rating === n ? null : n; drawStars(); starBox.querySelectorAll('button')[n - 1].focus(); },
+  }, '★')));
+  drawStars();
+
+  const thanks = h('div', { class: 'notice hidden', role: 'status' }, 'Merci ! Votre retour a bien été envoyé à l\'équipe CapJ.');
+  const f = form({}, [
+    h('fieldset', { class: 'field', style: 'border:0;padding:0;margin:0 0 12px' }, h('legend', { class: 'legende' }, 'Type de retour'), typeGroup),
+    h('div', { class: 'field' }, h('div', { class: 'legende' }, 'Votre satisfaction (facultatif)'), starBox),
+    field('Écran concerné', h('select', { id: nid(), name: 'page' }, FEEDBACK_PAGES.map((p) => h('option', { value: p }, p)))),
+    field('Votre message', h('textarea', { id: nid(), name: 'message', rows: 6, maxlength: 5000, placeholder: 'Ce qui vous plaît, ce qui vous gêne, ce qui vous manque…' }),
+      'Pour un problème : ce que vous faisiez, ce qui s\'est passé, ce que vous attendiez.'),
+    h('label', { class: 'check field' }, h('input', { type: 'checkbox', name: 'contact_ok', checked: true }), 'J\'accepte que l\'équipe CapJ me recontacte par e-mail à ce sujet'),
+    h('p', { class: 'small muted' }, 'Votre nom et le nom de votre organisation sont joints au retour ; votre e-mail seulement si vous acceptez d\'être recontacté(e).'),
+    h('button', { type: 'submit', class: 'primary' }, 'Envoyer mon retour'),
+  ], async (fm) => {
+    await api('POST', '/api/feedback', { type: fm.querySelector('input[name=type]:checked').value, rating, page: val(fm, 'page'), message: val(fm, 'message'), contact_ok: fm.elements.contact_ok.checked });
+    fm.reset(); rating = null; drawStars();
+    thanks.classList.remove('hidden');
+    renderMine((await api('GET', '/api/feedback/mine')).feedback);
+    if (adminBox) await renderAdmin(adminBox); // la vue équipe se met aussi à jour
+  });
+
+  const mineBox = h('div');
+  function renderMine(list) {
+    mineBox.replaceChildren(list.length ? h('table', { class: 'list' }, h('thead', {}, h('tr', {}, h('th', {}, 'Date'), h('th', {}, 'Type'), h('th', {}, 'Message'), h('th', {}, 'Statut'))),
+      h('tbody', {}, list.map((x) => h('tr', {}, h('td', { class: 'small' }, fmtDate(x.created_at)), h('td', { class: 'small' }, typeLabel(x.type)),
+        h('td', { class: 'small' }, x.message.length > 140 ? x.message.slice(0, 140) + '…' : x.message), h('td', {}, h('span', { class: `pill statut-${x.status}` }, FEEDBACK_STATUS[x.status]))))))
+      : h('p', { class: 'muted' }, 'Vous n\'avez encore envoyé aucun retour.'));
+  }
+  renderMine(mine);
+
+  const adminBox = state.productAdmin ? h('div', { class: 'card' }) : null;
+  if (adminBox) await renderAdmin(adminBox);
+
+  return layout(h('div', { class: 'stack' },
+    h('div', { class: 'narrow stack' },
+      h('div', {}, pastille('Votre avis compte'), h('h1', {}, 'Donner mon avis'), h('p', { class: 'muted' }, 'Une idée, un problème, une question ? Chaque retour est lu par l\'équipe et nous aide à améliorer CapJ.')),
+      thanks,
+      h('div', { class: 'card' }, f),
+      h('div', { class: 'card' }, h('h2', {}, 'Mes retours'), mineBox)),
+    adminBox), 'retours');
+}
+
+// Vue de l'équipe produit : tous les retours, filtres, statut et note interne.
+async function renderAdmin(box, filters = { status: '', type: '' }) {
+  const q = new URLSearchParams(filters).toString();
+  const { feedback, stats } = await api('GET', `/api/feedback?${q}`);
+  const sel = (key, label, opts) => h('select', { 'aria-label': label, style: 'width:auto', onchange: (e) => { renderAdmin(box, { ...filters, [key]: e.target.value }); } },
+    h('option', { value: '' }, label), opts.map(([v, l]) => h('option', { value: v, selected: filters[key] === v }, l)));
+  box.replaceChildren(
+    h('div', { class: 'row' }, h('div', {}, pastille('Équipe produit'), h('h2', { style: 'margin:0' }, 'Tous les retours')), h('span', { class: 'spacer' }),
+      h('span', { class: 'small muted' }, `${stats.total} retour(s) · ${stats.nouveaux} nouveau(x) · satisfaction moyenne ${stats.moyenne ?? '—'}/5 (${stats.notes} note(s))`)),
+    h('div', { class: 'filters', style: 'margin-top:12px' }, sel('status', 'Tous les statuts', Object.entries(FEEDBACK_STATUS)), sel('type', 'Tous les types', FEEDBACK_TYPES)),
+    feedback.length ? h('div', { style: 'overflow-x:auto' }, h('table', { class: 'list' },
+      h('thead', {}, h('tr', {}, ['Date', 'De', 'Type', 'Note', 'Écran', 'Message', 'Statut', 'Note interne'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, feedback.map((x) => h('tr', {},
+        h('td', { class: 'small', style: 'white-space:nowrap' }, fmtDateTime(x.created_at)),
+        h('td', { class: 'small' }, h('div', {}, x.user_name || 'Utilisateur supprimé'), x.user_email ? h('a', { href: `mailto:${x.user_email}` }, x.user_email) : h('span', { class: 'muted' }, 'pas de recontact'), h('div', { class: 'muted' }, x.org_name || '')),
+        h('td', { class: 'small' }, typeLabel(x.type)),
+        h('td', { class: 'small', style: 'white-space:nowrap', 'aria-label': x.rating ? `${x.rating} sur 5` : 'pas de note' }, stars(x.rating)),
+        h('td', { class: 'small' }, x.page || '—'),
+        h('td', { class: 'small', style: 'min-width:260px;white-space:pre-wrap' }, x.message),
+        h('td', {}, h('select', { 'aria-label': 'Statut du retour', style: 'width:auto', onchange: async (e) => { await api('PATCH', `/api/feedback/${x.id}`, { status: e.target.value }).catch(showError); toast('Statut mis à jour.'); } },
+          Object.entries(FEEDBACK_STATUS).map(([v, l]) => h('option', { value: v, selected: x.status === v }, l)))),
+        h('td', {}, h('textarea', { rows: 2, style: 'min-width:180px;min-height:44px', 'aria-label': 'Note interne', placeholder: 'Visible par l\'équipe seulement',
+          onchange: async (e) => { await api('PATCH', `/api/feedback/${x.id}`, { internal_note: e.target.value }).catch(showError); toast('Note enregistrée.'); } }, x.internal_note))))))) 
+      : h('p', { class: 'muted' }, 'Aucun retour pour ces filtres.'));
 }
 
 // ===================================================================

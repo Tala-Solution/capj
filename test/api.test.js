@@ -11,7 +11,8 @@ before(async () => {
   // Base de test dédiée, vidée à chaque lancement (jamais la base de travail).
   const url = process.env.DATABASE_URL_TEST;
   if (!url) throw new Error('DATABASE_URL_TEST manquant dans .env');
-  app = createApp({ databaseUrl: url, dev: true, quiet: true, mailer: null }); // jamais d'envoi réel en test
+  app = createApp({ databaseUrl: url, dev: true, quiet: true, mailer: null, // jamais d'envoi réel en test
+    productAdmins: ['zahir@tala.fr'], feedbackEmail: 'retours@capj.test' });
   await app.db.reset();
   await new Promise((r) => app.server.listen(0, r));
   base = `http://localhost:${app.server.address().port}`;
@@ -288,4 +289,36 @@ test('Courbe : alerte si le réel dépasse l\'idéal 2 jours ouvrés de suite', 
   assert.equal(D.burndown(p, tickets, '2026-12-03').alert, true);
   const good = tickets.map((t, i) => ({ ...t, done_at: i < 5 ? '2026-11-30T10:00:00Z' : null }));
   assert.equal(D.burndown(p, good, '2026-12-03').alert, false);
+});
+
+test('Retours utilisateurs : envoi, suivi, notification, vue réservée à l\'équipe produit', async () => {
+  // Le test « Sécurité » a changé le mot de passe de Souad (ce qui ferme ses sessions) : on la reconnecte.
+  assert.equal((await collab.call('POST', '/api/auth/login', { email: 'souad@tala.fr', password: 'nouveau-mdp' })).status, 200);
+  // Validation
+  assert.equal((await collab.call('POST', '/api/feedback', { type: 'inconnu', message: 'Bonjour' })).status, 400);
+  assert.equal((await collab.call('POST', '/api/feedback', { type: 'bug', message: 'x' })).status, 400, 'message trop court');
+  assert.equal((await collab.call('POST', '/api/feedback', { type: 'bug', rating: 7, message: 'Le bouton ne marche pas' })).status, 400, 'note hors bornes');
+  assert.equal((await client().call('POST', '/api/feedback', { type: 'bug', message: 'Anonyme ici' })).status, 401, 'connexion requise');
+  // Envoi + notification e-mail
+  const r = await collab.call('POST', '/api/feedback', { type: 'suggestion', rating: 4, page: 'Tableau', message: 'Pouvoir colorer les tickets par domaine', contact_ok: true });
+  assert.equal(r.status, 200);
+  const mail = await lastMail('retours@capj.test');
+  assert.match(mail.subject, /Suggestion \(4\/5\) – Souad/);
+  assert.match(mail.body, /souad@tala\.fr/);
+  await collab.call('POST', '/api/feedback', { type: 'bug', message: 'Sans recontact svp', contact_ok: false });
+  // Mes retours
+  const mine = (await collab.call('GET', '/api/feedback/mine')).data.feedback;
+  assert.equal(mine.length, 2); assert.equal(mine[1].status, 'nouveau');
+  assert.equal((await admin.call('GET', '/api/feedback/mine')).data.feedback.length, 0, 'chacun ne voit que les siens');
+  // Vue équipe produit
+  assert.equal((await collab.call('GET', '/api/feedback')).status, 403);
+  assert.equal((await collab.call('PATCH', `/api/feedback/${r.data.id}`, { status: 'traite' })).status, 403);
+  assert.equal((await admin.call('GET', '/api/me')).data.is_product_admin, true);
+  const all = (await admin.call('GET', '/api/feedback')).data;
+  assert.equal(all.stats.total, 2); assert.equal(all.stats.moyenne, 4);
+  assert.equal(all.feedback.find((f) => f.message === 'Sans recontact svp').user_email, null, 'e-mail masqué sans accord');
+  assert.equal((await admin.call('PATCH', `/api/feedback/${r.data.id}`, { status: 'en_cours', internal_note: 'Prévu pour la V2' })).status, 200);
+  assert.equal((await admin.call('PATCH', `/api/feedback/${r.data.id}`, { status: 'faux' })).status, 400);
+  assert.equal((await admin.call('GET', '/api/feedback?status=en_cours')).data.feedback.length, 1);
+  assert.equal((await collab.call('GET', '/api/feedback/mine')).data.feedback[1].status, 'en_cours', 'le statut est visible par l\'auteur');
 });

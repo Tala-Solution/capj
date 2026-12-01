@@ -24,6 +24,8 @@ Sans configuration SMTP, les e-mails ne partent pas :
 ils s'affichent dans la console et dans le menu **E-mails (dév.)**. C'est là que vous trouverez le lien de confirmation de l'adresse et les invitations.
 Cette page permet aussi de simuler la fin de l'essai et d'envoyer le résumé quotidien.
 
+**Retours utilisateurs** : la page « Donner mon avis » (`/retours`) permet à chaque utilisateur d'envoyer une suggestion, un bug ou une question, avec une note de 1 à 5, et de suivre le statut de ses retours. Les adresses de `ADMIN_PRODUIT_EMAILS` voient tous les retours (filtres, statut, note interne) ; `RETOURS_EMAIL` reçoit un e-mail à chaque nouveau retour.
+
 Paiement de démonstration : carte `4242 4242 4242 4242` (acceptée), `4000 0000 0000 0002` (refusée).
 
 ## Ce qui est couvert (périmètre MVP, section 3)
