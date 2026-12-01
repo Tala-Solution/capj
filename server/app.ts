@@ -8,9 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { openDb, type Param } from './db.ts';
 import { createMailer, type Mailer } from './mailer.ts';
 import * as D from './domain.ts';
-import { fail, HttpError, Router, readJson, parseCookies, sendJson, serveStatic, SECURITY_HEADERS } from './http.ts';
+import { fail, HttpError, Router, readJson, readRaw, parseCookies, sendJson, serveStatic, SECURITY_HEADERS } from './http.ts';
+import { createFileStore, sniffImage } from './storage.ts';
 import type {
-  Body, ColumnRow, Ctx, DecisionRow, DomainRow, FeedbackRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
+  AttachmentRow, Body, ColumnRow, Ctx, DecisionRow, DomainRow, FeedbackRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
   InvoiceRow, LoginAttemptRow, ResetTokenRow, Role, SessionRow, TicketRow, UserRow,
 } from './types.ts';
 
@@ -33,10 +34,13 @@ type SseClient = { res: ServerResponse; userId: number };
 // Champs modifiables d'un ticket, après validation.
 interface TicketChanges {
   title?: string; domain_id?: number | null; type_id?: number | null; column_id?: number | null;
-  size?: 'S' | 'M' | 'L' | null; assignee_id?: number | null; notes?: string;
+  size?: 'S' | 'M' | 'L' | null; assignee_id?: number | null; description?: string;
 }
 
 const DAY = 86400000;
+const MAX_UPLOAD = (Number(process.env.MAX_UPLOAD_MB) || 10) * 1024 * 1024; // taille maximale d'une pièce jointe
+const MAX_DESCRIPTION = 200_000;          // caractères de HTML pour une description
+const UPLOAD_ROUTE = /^\/api\/tickets\/\d{1,9}\/attachments$/;
 const SESSION_IDLE_MS = 30 * DAY;         // session expirée après 30 jours d'inactivité
 const LOGIN_MAX_FAILURES = 5;             // 5 échecs …
 const LOGIN_LOCK_MS = 15 * 60 * 1000;     // … = 15 minutes d'attente
@@ -60,6 +64,7 @@ export function createApp(opts: AppOptions = {}) {
 
   // ---------- Accès base (PostgreSQL, voir server/db.ts) ----------
   const { one, all, run, tx } = db;
+  const files = createFileStore(db);
   // Nombre renvoyé par une requête « SELECT COUNT(*) n … ».
   const count = async (sql: string, ...params: Param[]): Promise<number> => Number((await one<{ n: number }>(sql, ...params))?.n ?? 0);
   const token = (n = 32) => crypto.randomBytes(n).toString('base64url');
@@ -381,6 +386,7 @@ export function createApp(opts: AppOptions = {}) {
       types: await all('SELECT * FROM ticket_types WHERE org_id = ?', id),
       tickets: await all('SELECT * FROM tickets WHERE org_id = ?', id),
       historique: await all('SELECT * FROM history WHERE org_id = ?', id),
+      pieces_jointes: await all('SELECT id, ticket_id, name, mime, size, created_at FROM attachments WHERE org_id = ?', id), // métadonnées (fichiers téléchargeables dans l'application)
       decisions: await all('SELECT * FROM decisions WHERE org_id = ?', id),
       factures: await all('SELECT * FROM invoices WHERE org_id = ?', id),
       retours: await all('SELECT id, type, rating, message, page, status, created_at FROM feedback WHERE org_id = ?', id),
@@ -632,12 +638,15 @@ export function createApp(opts: AppOptions = {}) {
     const perPerson: Record<number, number> = {};
     for (const t of tickets) if (t.assignee_id && wipCols.has(t.column_id)) perPerson[t.assignee_id] = (perPerson[t.assignee_id] || 0) + 1;
     const filters = await one('SELECT data FROM user_filters WHERE user_id = ? AND project_id = ?', c.user.id, p.id);
+    const attachmentCounts: Record<number, number> = {};
+    for (const r of await all<{ ticket_id: number; n: number }>('SELECT ticket_id, COUNT(*) n FROM attachments WHERE project_id = ? AND inline = 0 GROUP BY ticket_id', p.id)) attachmentCounts[r.ticket_id] = r.n;
     return {
       project: { ...p, archived: !!p.archived, exclude_holidays: !!p.exclude_holidays },
       summary: await projectSummary(p), burndown: bd, columns, tickets, members,
       domains: await all('SELECT * FROM domains WHERE project_id = ? AND org_id = ? ORDER BY name', p.id, p.org_id),
       types: await all('SELECT * FROM ticket_types WHERE project_id = ? AND org_id = ? ORDER BY id', p.id, p.org_id),
       wip: { per_person: perPerson, limit: p.wip_per_person },
+      attachment_counts: attachmentCounts,
       role: c.role, me: c.user.id, read_only: isReadOnly(c.org) || !!p.archived,
       filters: filters ? JSON.parse(filters.data) : null,
     };
@@ -828,7 +837,12 @@ export function createApp(opts: AppOptions = {}) {
     await ref('domain_id', 'domains'); await ref('type_id', 'ticket_types'); await ref('column_id', 'columns');
     if (b.size !== undefined) { if (b.size && !['S', 'M', 'L'].includes(b.size)) fail(400, 'Taille : S, M ou L.'); out.size = b.size || null; }
     if (b.assignee_id !== undefined) out.assignee_id = await checkMemberOfProject(project, b.assignee_id);
-    if (b.notes !== undefined) out.notes = String(b.notes).slice(0, 10000);
+    if (b.description !== undefined) {
+      const d = String(b.description);
+      if (d.length > MAX_DESCRIPTION) fail(400, 'Description trop longue.');
+      // Un éditeur vide renvoie souvent « <p></p> » ou « <p><br></p> » : on enregistre alors une description vide.
+      out.description = d.replace(/<p>(\s|<br\s*\/?>|&nbsp;)*<\/p>/gi, '').trim() === '' ? '' : d;
+    }
     return out;
   }
   async function notifyAssignment(ticket: { id: number; title: string }, assigneeId: number | null | undefined, by: UserRow, project: ProjectRow): Promise<void> {
@@ -868,8 +882,8 @@ export function createApp(opts: AppOptions = {}) {
       const created = [];
       for (const title of titles) {
       const pos = (await one<{ p: number }>('SELECT COALESCE(MAX(position), 0) + 1 p FROM tickets WHERE column_id = ?', columnId))?.p ?? 1;
-      const r = await run('INSERT INTO tickets (org_id, project_id, column_id, title, domain_id, type_id, size, assignee_id, author_id, notes, position, done_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-        p.org_id, p.id, columnId, title, base.domain_id ?? null, base.type_id ?? null, base.size ?? null, base.assignee_id ?? null, c.user.id, base.notes ?? '', pos, col.is_done ? new Date(now()).toISOString() : null);
+      const r = await run('INSERT INTO tickets (org_id, project_id, column_id, title, domain_id, type_id, size, assignee_id, author_id, description, position, done_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+        p.org_id, p.id, columnId, title, base.domain_id ?? null, base.type_id ?? null, base.size ?? null, base.assignee_id ?? null, c.user.id, base.description ?? '', pos, col.is_done ? new Date(now()).toISOString() : null);
       const id = Number(r.lastInsertRowid);
       await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', p.org_id, id, c.user.id, 'création', null, title);
       created.push(id);
@@ -881,7 +895,7 @@ export function createApp(opts: AppOptions = {}) {
     return { ids, warnings: base.assignee_id ? await wipWarnings(p, base.assignee_id, columnId) : [] };
   });
 
-  const FIELD_LABELS: Record<keyof TicketChanges, string> = { title: 'titre', domain_id: 'domaine', type_id: 'type', size: 'taille', assignee_id: 'responsable', notes: 'notes', column_id: 'colonne' };
+  const FIELD_LABELS: Record<keyof TicketChanges, string> = { title: 'titre', domain_id: 'domaine', type_id: 'type', size: 'taille', assignee_id: 'responsable', description: 'description', column_id: 'colonne' };
   async function displayValue(field: string, v: unknown): Promise<string | null> {
     if (v === null || v === undefined || v === '') return null;
     const lookup = { domain_id: 'domains', type_id: 'ticket_types', column_id: 'columns', assignee_id: 'users' }[field];
@@ -899,7 +913,9 @@ export function createApp(opts: AppOptions = {}) {
       for (const field of Object.keys(changes) as (keyof TicketChanges)[]) {
         const value = changes[field];
         if (value === t[field]) continue;
-        await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', p.org_id, t.id, c.user.id, FIELD_LABELS[field], await displayValue(field, t[field]), await displayValue(field, value));
+        // La description (HTML, parfois longue) n'est pas recopiée dans l'historique : on note seulement qu'elle a changé.
+        const shown = field === 'description' ? [null, null] : [await displayValue(field, t[field]), await displayValue(field, value)];
+        await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', p.org_id, t.id, c.user.id, FIELD_LABELS[field], shown[0], shown[1]);
         await run(`UPDATE tickets SET ${field} = ? WHERE id = ?`, value, t.id);
       }
       // Date de passage en « Fait » : posée à l'entrée, effacée si le ticket revient en arrière.
@@ -915,6 +931,11 @@ export function createApp(opts: AppOptions = {}) {
         for (const [i, id] of others.entries()) await run('UPDATE tickets SET position = ? WHERE id = ?', i + 1, id);
       }
     });
+    // Images collées puis retirées de la description : on les supprime pour ne pas garder de fichiers orphelins.
+    if (changes.description !== undefined) {
+      const inline = await all<{ id: number }>('SELECT id FROM attachments WHERE ticket_id = ? AND inline = 1', t.id);
+      for (const a of inline) if (!changes.description.includes(`/api/attachments/${a.id}`)) await removeAttachment(a.id);
+    }
     if (changes.assignee_id !== undefined && changes.assignee_id !== t.assignee_id) await notifyAssignment(t, changes.assignee_id, c.user, p);
     broadcast(p.id, { type: 'changed', by: c.user.id, ticket: t.id });
     const fresh = (await one<TicketRow>('SELECT * FROM tickets WHERE id = ?', t.id)) ?? fail(404, 'Ticket introuvable.');
@@ -949,6 +970,82 @@ export function createApp(opts: AppOptions = {}) {
       author: author ? author.name : 'Utilisateur supprimé',
       entries: await all('SELECT h.*, u.name AS user_name FROM history h LEFT JOIN users u ON u.id = h.user_id WHERE h.ticket_id = ? AND h.org_id = ? ORDER BY h.id DESC', c.row.id, c.project.org_id),
     };
+  });
+
+  // ===================================================================
+  // PIÈCES JOINTES (contenu via server/storage.ts : base de données aujourd'hui, S3 plus tard)
+  // ===================================================================
+  async function removeAttachment(id: number): Promise<void> {
+    await files.remove(id);
+    await run('DELETE FROM attachments WHERE id = ?', id);
+  }
+  const attachmentInfo = (a: AttachmentRow & { author_name?: string | null }) => ({
+    id: a.id, ticket_id: a.ticket_id, name: a.name, mime: a.mime, size: a.size, is_image: !!a.is_image, inline: !!a.inline,
+    author_id: a.author_id, author_name: a.author_name ?? null, created_at: a.created_at, url: `/api/attachments/${a.id}`,
+  });
+
+  router.add('GET', '/api/tickets/:id/attachments', async (ctx) => {
+    const c = await requireChild<TicketRow>(ctx, 'tickets', ctx.params.id);
+    const rows = await all<AttachmentRow & { author_name: string | null }>('SELECT a.*, u.name AS author_name FROM attachments a LEFT JOIN users u ON u.id = a.author_id WHERE a.ticket_id = ? AND a.org_id = ? AND a.inline = 0 ORDER BY a.id', c.row.id, c.project.org_id);
+    return { attachments: rows.map(attachmentInfo), max_bytes: MAX_UPLOAD };
+  });
+
+  // Envoi : corps brut (le fichier), nom dans l'en-tête X-Filename (encodé), ?inline=1 pour une image collée dans la description.
+  router.add('POST', '/api/tickets/:id/attachments', async (ctx) => {
+    const c = await requireChild<TicketRow>(ctx, 'tickets', ctx.params.id, { write: true });
+    if (c.row.deleted_at) fail(404, 'Ticket supprimé.');
+    const data = ctx.raw ?? Buffer.alloc(0);
+    if (!data.length) fail(400, 'Fichier vide.');
+    let name = 'fichier';
+    try { name = decodeURIComponent(String(ctx.req.headers['x-filename'] || 'fichier')); } catch { /* nom illisible : valeur par défaut */ }
+    name = name.replace(/[\u0000-\u001f\\/]/g, '_').trim().slice(0, 180) || 'fichier';
+    const image = sniffImage(data);
+    const inline = ctx.query.get('inline') === '1';
+    if (inline && !image) fail(400, 'Seules les images PNG, JPEG, GIF ou WebP peuvent être collées dans la description.');
+    const declared = String(ctx.req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    const mime = image ?? (/^[a-z]+\/[a-z0-9.+-]+$/.test(declared) ? declared : 'application/octet-stream');
+    const id = await tx(async () => {
+      const r = await run('INSERT INTO attachments (org_id, project_id, ticket_id, name, mime, size, is_image, inline, author_id) VALUES (?,?,?,?,?,?,?,?,?)',
+        c.project.org_id, c.project.id, c.row.id, name, mime, data.length, image ? 1 : 0, inline ? 1 : 0, c.user.id);
+      const newId = Number(r.lastInsertRowid);
+      await files.put(newId, data);
+      if (!inline) await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', c.project.org_id, c.row.id, c.user.id, 'pièce jointe', null, name);
+      return newId;
+    });
+    if (!inline) broadcast(c.project.id, { type: 'changed', by: c.user.id, ticket: c.row.id });
+    const a = (await one<AttachmentRow>('SELECT * FROM attachments WHERE id = ?', id)) ?? fail(500, 'Pièce jointe introuvable.');
+    return { attachment: attachmentInfo({ ...a, author_name: c.user.name }) };
+  });
+
+  // Téléchargement : les images vérifiées s'affichent dans la page, tout le reste est proposé en téléchargement.
+  router.add('GET', '/api/attachments/:id', async (ctx) => {
+    const c = await requireChild<AttachmentRow>(ctx, 'attachments', ctx.params.id);
+    const a = c.row;
+    const data = (await files.get(a.id)) ?? fail(404, 'Fichier introuvable.');
+    const ascii = a.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+    const disposition = a.is_image && ctx.query.get('download') !== '1' ? 'inline' : 'attachment';
+    ctx.res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'Content-Type': a.is_image ? a.mime : 'application/octet-stream',
+      'Content-Length': String(data.length),
+      'Content-Disposition': `${disposition}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(a.name)}`,
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Cache-Control': 'private, max-age=86400',
+    });
+    ctx.res.end(data);
+    return undefined;
+  });
+
+  router.add('DELETE', '/api/attachments/:id', async (ctx) => {
+    const c = await requireChild<AttachmentRow>(ctx, 'attachments', ctx.params.id, { write: true });
+    const a = c.row;
+    if (!c.isAdmin && a.author_id !== c.user.id) fail(403, 'Vous ne pouvez retirer que les pièces jointes que vous avez ajoutées.');
+    await tx(async () => {
+      await removeAttachment(a.id);
+      if (!a.inline) await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', c.project.org_id, a.ticket_id, c.user.id, 'pièce jointe', a.name, null);
+    });
+    broadcast(c.project.id, { type: 'changed', by: c.user.id, ticket: a.ticket_id });
+    return { ok: true };
   });
 
   // ===================================================================
@@ -1110,7 +1207,13 @@ export function createApp(opts: AppOptions = {}) {
       // Protection CSRF : toute écriture doit venir de notre interface (en-tête personnalisé + JSON).
       if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'capj') fail(403, 'Requête refusée.');
       const s = await getSessionUser(req);
-      const ctx = { req, res, params: m.params, query: url.searchParams, user: s?.user || null, sid: s?.sid, body: req.method === 'GET' ? {} : await readJson(req) };
+      const upload = req.method === 'POST' && UPLOAD_ROUTE.test(pathname);
+      if (upload && !s) fail(401, 'Connectez-vous.'); // ne pas lire un fichier envoyé sans session
+      const ctx = {
+        req, res, params: m.params, query: url.searchParams, user: s?.user || null, sid: s?.sid,
+        body: req.method === 'GET' || upload ? {} : await readJson(req),
+        raw: upload ? await readRaw(req, MAX_UPLOAD) : undefined,
+      };
       const result = await m.handler(ctx);
       if (result !== undefined) sendJson(res, 200, result);
     } catch (e) {

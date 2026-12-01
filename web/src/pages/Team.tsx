@@ -37,7 +37,7 @@ export function TeamPage() {
             <thead><tr><th>Membre</th><th>Rôle</th><th>Arrivée</th><th>Dernier accès</th><th /></tr></thead>
             <tbody>{r.members.map((m) => (
               <tr key={m.id}>
-                <td><div className="row"><Avatar name={m.name} /><div><div>{m.name}{m.id === me.id ? ' (vous)' : ''}</div><div className="small muted">{m.email}</div></div></div></td>
+                <td><div className="row"><Avatar name={m.name} colorKey={m.id} /><div><div>{m.name}{m.id === me.id ? ' (vous)' : ''}</div><div className="small muted">{m.email}</div></div></div></td>
                 <td>{isAdmin && !ro ? (
                   <select aria-label={`Rôle de ${m.name}`} style={{ width: 'auto' }} value={m.role} onChange={(e) => changeRole(m.id, e.target.value)}>
                     <option value="admin">admin</option><option value="collaborateur">collaborateur</option>

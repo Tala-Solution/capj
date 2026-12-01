@@ -1,15 +1,19 @@
 // Tableau Kanban : filtres mémorisés, saisie rapide, glisser-déposer, clavier, limite « en cours », annulation.
+// Clic sur une carte : aperçu à droite (lecture seule). Double-clic : popup d'édition.
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { api } from '../../api';
 import type { Column, Filters, Ticket } from '../../types';
 import { Avatar, Button, Form, useToast, val } from '../../ui';
+import { domainClass, statusClass } from './colors';
 import type { TabProps } from './ProjectPage';
 
 const EMPTY: Filters = { assignee: '', domain: '', type: '', text: '' };
 const byPosition = (a: Ticket, b: Ticket) => a.position - b.position;
 
-// La fiche ouverte est gérée par la page projet (panneau latéral à côté du tableau).
-export function BoardTab({ board, reload, can, params, openId, setOpenId }: TabProps & { params: URLSearchParams; openId: number | null; setOpenId: (id: number | null) => void }) {
+// Le ticket en aperçu et la popup d'édition sont gérés par la page projet.
+export function BoardTab({ board, reload, can, params, openId, setOpenId, onEdit }: TabProps & {
+  params: URLSearchParams; openId: number | null; setOpenId: (id: number | null) => void; onEdit: (id: number) => void;
+}) {
   const { toast, showError } = useToast();
   const [filters, setFilters] = useState<Filters>(() => {
     const f: Filters = { ...EMPTY, ...(board.filters || {}) };
@@ -43,7 +47,7 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId }: TabP
     if (filters.assignee && filters.assignee !== 'none' && String(t.assignee_id) !== filters.assignee) return false;
     if (filters.domain && String(t.domain_id) !== filters.domain) return false;
     if (filters.type && String(t.type_id) !== filters.type) return false;
-    if (filters.text && !`${t.title} ${t.notes}`.toLowerCase().includes(filters.text.toLowerCase())) return false;
+    if (filters.text && !`${t.title} ${t.description.replace(/<[^>]+>/g, ' ')}`.toLowerCase().includes(filters.text.toLowerCase())) return false;
     return true;
   };
 
@@ -83,17 +87,20 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId }: TabP
       void moveTicket(t, col.id, index);
     };
     return (
-      <div key={col.id} className="col" data-col={col.id} role="region" aria-label={`Colonne ${col.name}`}
+      <div key={col.id} className={`col${col.is_done ? ' done-col' : ''}`} data-col={col.id} role="region" aria-label={`Colonne ${col.name}`}
         onDragOver={can.write ? (e) => { e.preventDefault(); e.currentTarget.classList.add('over'); } : undefined}
         onDragLeave={can.write ? (e) => e.currentTarget.classList.remove('over') : undefined}
         onDrop={can.write ? onDrop : undefined}>
-        <div className="col-head">
-          <span>{col.name}</span>
-          <span className={`count ${over ? 'alert' : ''}`} title={col.wip_limit ? `Limite : ${col.wip_limit}` : ''}>{col.wip_limit ? `${tickets.length}/${col.wip_limit}` : tickets.length}</span>
+        <div className="col-head row">
+          <h2 className={`status ${statusClass(board, col)}${over ? ' alert' : ''}`} style={{ margin: 0 }}>
+            {col.name} <span className="n" title={col.wip_limit ? `Limite : ${col.wip_limit}` : undefined}>{col.wip_limit ? `${tickets.length}/${col.wip_limit}` : tickets.length}</span>
+          </h2>
           {!col.in_scope && <span className="pill" title="Hors périmètre : ne compte pas dans l'avancement">hors périmètre</span>}
         </div>
-        {shown.map((t) => renderCard(t, col))}
-        {!shown.length && <div className="small muted center" style={{ padding: '14px 0' }}>{tickets.length ? 'Aucun ticket ne correspond aux filtres' : 'Vide'}</div>}
+        <div className="col-body">
+          {shown.map((t) => renderCard(t, col))}
+          {!shown.length && <div className="vide">{tickets.length ? 'Aucun ticket ne correspond aux filtres' : 'Vide'}</div>}
+        </div>
       </div>
     );
   };
@@ -103,9 +110,10 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId }: TabP
     const domain = board.domains.find((d) => d.id === t.domain_id);
     const type = board.types.find((x) => x.id === t.type_id);
     const nextCol = !col.folded ? main[main.findIndex((c) => c.id === col.id) + 1] : undefined;
+    const clips = board.attachment_counts?.[t.id] ?? 0;
     const overWip = !!col.is_wip && !!t.assignee_id && (board.wip.per_person[t.assignee_id] || 0) > board.wip.limit;
     const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-      if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); setOpenId(t.id); return; }
+      if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); if (e.shiftKey && can.write) onEdit(t.id); else setOpenId(t.id); return; }
       if (!e.altKey || !can.write) return;
       const ci = ordered.findIndex((c) => c.id === col.id);
       const colTickets = ticketsOf(col.id);
@@ -117,18 +125,24 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId }: TabP
     };
     return (
       <div key={t.id} className={`tcard${t.id === openId ? ' selected' : ''}${col.is_done ? ' done' : ''}`} tabIndex={0} aria-pressed={t.id === openId} data-ticket={t.id} role="button" draggable={can.write}
-        aria-label={`${t.title}. ${memberName(t.assignee_id)}. Colonne ${col.name}.`}
+        aria-label={`${t.title}. ${memberName(t.assignee_id)}. Colonne ${col.name}.${can.write ? ' Entrée : aperçu, Maj + Entrée : modifier.' : ''}`}
         onClick={(e) => { if (!(e.target as HTMLElement).closest('button')) setOpenId(t.id); }}
+        onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button')) { if (can.write) onEdit(t.id); else setOpenId(t.id); } }}
         onKeyDown={onKeyDown}
         onDragStart={(e) => { e.dataTransfer.setData('text/plain', String(t.id)); e.currentTarget.classList.add('dragging'); }}
         onDragEnd={(e) => e.currentTarget.classList.remove('dragging')}>
         <div className="t">{t.title}</div>
         <div className="meta">
-          {domain && <span className="pill accent">{domain.name}</span>}
-          {type && <span className="pill">{type.name}</span>}
-          {t.size && <span className="pill" title="Taille">{t.size}</span>}
+          {domain && <span className={domainClass(board, domain.id)}>{domain.name}</span>}
+          {type && <span>{type.name}</span>}
+          {t.size && <span title="Taille">{t.size}</span>}
+          {clips > 0 && (
+            <span className="clip" title={`${clips} pièce${clips > 1 ? 's' : ''} jointe${clips > 1 ? 's' : ''}`}>
+              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" /></svg>{clips}
+            </span>
+          )}
           {overWip && <span className="pill warn" title="Limite « en cours » dépassée pour ce responsable">limite</span>}
-          {t.assignee_id && <Avatar name={memberName(t.assignee_id)} title={memberName(t.assignee_id)} />}
+          {t.assignee_id && <Avatar name={memberName(t.assignee_id)} title={memberName(t.assignee_id)} colorKey={t.assignee_id} />}
           {nextCol && can.write && (
             <button type="button" className="icon next small" title={`Étape suivante : ${nextCol.name}`} aria-label={`Passer à ${nextCol.name}`}
               onClick={() => { void moveTicket(t, nextCol.id, 9999); }}>→</button>
@@ -154,9 +168,10 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId }: TabP
         <input type="search" placeholder="Rechercher…" aria-label="Rechercher dans les tickets" value={filters.text} onChange={(e) => setFilter('text', e.target.value)} />
         {anyFilter && <Button ghost small onClick={() => setFilters(EMPTY)}>Effacer les filtres</Button>}
         <span className="spacer" />
-        <span className="small muted">Clavier : Alt + ← → pour changer de colonne, Alt + ↑ ↓ pour réordonner, Entrée pour ouvrir.</span>
+        <span className="small muted">Clavier : Alt + ← → change de colonne, Alt + ↑ ↓ réordonne, Entrée ouvre l'aperçu, Maj + Entrée modifie.</span>
       </div>
       {can.write && <QuickAdd projectId={board.project.id} autoFocus={params.get('ajout') === '1'} reload={reload} />}
+      <p className="astuce">Clic sur une carte : aperçu à droite · Double-clic : modifier le ticket</p>
       <div className="board">{main.map(columnEl)}</div>
       {folded.length > 0 && (
         <details className="folded" open={folded.some((c) => ticketsOf(c.id).length > 0) || undefined}>

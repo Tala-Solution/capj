@@ -7,7 +7,8 @@ import type { Board } from '../../types';
 import { Avatar, Loading, Progress, useToast } from '../../ui';
 import { fmtDate } from '../../util';
 import { BoardTab } from './Board';
-import { TicketPanel } from './TicketDialog';
+import { TicketEditor } from './TicketEditor';
+import { TicketPreview } from './TicketPreview';
 import { DecisionsTab, PilotageTab, RulesTab } from './Panels';
 import { SettingsTab } from './Settings';
 
@@ -29,7 +30,9 @@ export function ProjectPage({ id, tab, params }: { id: number; tab: ProjectTab; 
   const [present, setPresent] = useState<number[]>([]);
   const [version, setVersion] = useState(0);
   const [flash, setFlash] = useState<number | null>(null);
-  const [openId, setOpenId] = useState<number | null>(null);
+  // Aperçu (clic) ; un lien d'e-mail « ?ticket=ID » ouvre directement l'aperçu de ce ticket.
+  const [openId, setOpenId] = useState<number | null>(() => Number(params.get('ticket')) || null);
+  const [editId, setEditId] = useState<number | null>(null); // popup d'édition (double-clic)
   const meRef = useRef<number | null>(null);
 
   const reload = useCallback(async (flashId?: number) => {
@@ -73,10 +76,12 @@ export function ProjectPage({ id, tab, params }: { id: number; tab: ProjectTab; 
   const can = { write: !board.read_only, admin: board.role === 'admin' };
   const props: TabProps = { board, reload, can, version };
   const openTicket = tab === 'tableau' && openId ? board.tickets.find((t) => t.id === openId) : undefined;
+  const editTicket = editId ? board.tickets.find((t) => t.id === editId) : undefined;
+  const edit = (id: number) => { setOpenId(id); setEditId(id); };
 
   return (
     <Layout active="projets">
-      {/* En-tête posé sur le fond lavande ; le contenu des onglets est sur une feuille blanche. */}
+      {/* En-tête du projet, onglets, puis tableau et aperçu du ticket côte à côte. */}
       <div className="project-head-wrap">
         <div className="phead">
           <div>
@@ -88,7 +93,7 @@ export function ProjectPage({ id, tab, params }: { id: number; tab: ProjectTab; 
           <div className="kpi"><b>{s.workdays_left}</b><span className="small muted">jours ouvrés restants</span></div>
           <div className="kpi" style={{ minWidth: 170 }}><b>{s.done} / {s.total} faits</b><Progress pct={s.pct} label="Avancement du périmètre" /></div>
           <div className="row" aria-label="Membres connectés">
-            {board.members.filter((m) => present.includes(m.id)).map((m) => <Avatar key={m.id} name={m.name} online title={`${m.name} regarde le projet`} />)}
+            {board.members.filter((m) => present.includes(m.id)).map((m) => <Avatar key={m.id} name={m.name} colorKey={m.id} online title={`${m.name} regarde le projet`} />)}
           </div>
         </div>
         {board.burndown.alert && (
@@ -104,13 +109,14 @@ export function ProjectPage({ id, tab, params }: { id: number; tab: ProjectTab; 
           <Link key={k} href={`/projets/${id}/${k}`} className={k === tab ? 'active' : ''} aria-current={k === tab ? 'page' : undefined}>{label}</Link>
         ))}
       </nav>
-      {tab === 'tableau' && <BoardTab {...props} params={params} openId={openTicket ? openTicket.id : null} setOpenId={setOpenId} />}
+      {tab === 'tableau' && <BoardTab {...props} params={params} openId={openTicket ? openTicket.id : null} setOpenId={setOpenId} onEdit={edit} />}
       {tab === 'pilotage' && <PilotageTab {...props} />}
       {tab === 'decisions' && <DecisionsTab {...props} />}
       {tab === 'regles' && <RulesTab {...props} />}
       {tab === 'reglages' && <SettingsTab {...props} />}
       </section>
-      {openTicket && <TicketPanel key={openTicket.id} ticket={openTicket} board={board} can={can} reload={reload} onClose={() => setOpenId(null)} />}
+      {openTicket && <TicketPreview key={openTicket.id} ticket={openTicket} board={board} can={can} version={version} onEdit={() => setEditId(openTicket.id)} onClose={() => setOpenId(null)} />}
+      {editTicket && can.write && <TicketEditor key={editTicket.id} ticket={editTicket} board={board} can={can} reload={reload} onClose={() => setEditId(null)} onDeleted={() => setOpenId(null)} />}
       </div>
     </Layout>
   );

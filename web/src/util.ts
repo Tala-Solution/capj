@@ -17,3 +17,5 @@ export const fmtTs = (ms: number): string =>
   new Date(ms).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 export const todayIso = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date());
 export const plural = (n: number, word: string): string => `${n} ${word}${n > 1 ? 's' : ''}`;
+export const fmtSize = (bytes: number): string =>
+  bytes < 1024 ? `${bytes} o` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} Ko` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`;

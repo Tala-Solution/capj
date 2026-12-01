@@ -30,9 +30,14 @@ export interface ColumnRow {
   id: number; org_id: number; project_id: number; name: string; position: number; wip_limit: number | null;
   in_scope: number; is_done: number; is_wip: number; folded: number;
 }
+export interface AttachmentRow {
+  id: number; org_id: number; project_id: number; ticket_id: number; name: string; mime: string; size: number;
+  is_image: number; inline: number; author_id: number | null; created_at: string;
+}
+
 export interface TicketRow {
   id: number; org_id: number; project_id: number; column_id: number; title: string; domain_id: number | null;
-  type_id: number | null; size: 'S' | 'M' | 'L' | null; assignee_id: number | null; author_id: number; notes: string;
+  type_id: number | null; size: 'S' | 'M' | 'L' | null; assignee_id: number | null; author_id: number; description: string;
   position: number; done_at: string | null; deleted_at: number | null; created_at: string;
 }
 export interface DomainRow { id: number; org_id: number; project_id: number; name: string; decider_id: number | null }
@@ -59,6 +64,7 @@ export interface Ctx {
   user: UserRow | null;
   sid?: string;
   body: Body;
+  raw?: Buffer; // envoi de fichier uniquement
 }
 // Une route renvoie un objet JSON, ou undefined si elle a écrit la réponse elle-même.
 export type Handler = (ctx: Ctx) => Promise<unknown>;

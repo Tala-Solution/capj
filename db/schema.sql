@@ -121,7 +121,7 @@ CREATE TABLE IF NOT EXISTS tickets (
   size TEXT CHECK (size IN ('S','M','L')),
   assignee_id INTEGER,
   author_id INTEGER NOT NULL,                   -- ne change jamais
-  notes TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',          -- HTML (éditeur riche), nettoyé à l'affichage
   position DOUBLE PRECISION NOT NULL,
   done_at TIMESTAMPTZ,
   deleted_at BIGINT,
@@ -198,3 +198,26 @@ CREATE TABLE IF NOT EXISTS feedback (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_user ON feedback(user_id);
+
+-- Pièces jointes d'un ticket (fichiers joints et images collées dans la description).
+-- Le contenu est à part (attachment_data) pour que les listes ne chargent jamais les fichiers ;
+-- il passe par server/storage.ts, qu'on pourra brancher plus tard sur un bucket S3.
+CREATE TABLE IF NOT EXISTS attachments (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL,
+  ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  is_image INTEGER NOT NULL DEFAULT 0,          -- image vérifiée (PNG, JPEG, GIF, WebP) : affichable dans la page
+  inline INTEGER NOT NULL DEFAULT 0,            -- 1 = image collée dans la description (pas dans la liste des pièces jointes)
+  author_id INTEGER,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS attachments_ticket ON attachments (ticket_id);
+
+CREATE TABLE IF NOT EXISTS attachment_data (
+  attachment_id INTEGER PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
+  data BYTEA NOT NULL
+);

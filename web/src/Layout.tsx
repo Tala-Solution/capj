@@ -64,7 +64,7 @@ export function Layout({ active = '', children }: { active?: Section; children: 
         <span className="spacer" />
         <Link href="/retours" className={`lien-avis ${active === 'retours' ? 'active' : ''}`}>Donner mon avis</Link>
         <Link href="/profil" className="row" style={{ textDecoration: 'none', color: 'inherit' }} title="Mon profil">
-          <Avatar name={me?.name} /><span className="small">{me?.name}</span>
+          <Avatar name={me?.name} colorKey={me?.id} /><span className="small">{me?.name}</span>
         </Link>
         <Button ghost small onClick={async () => { await api('POST', '/api/auth/logout'); navigate('/connexion'); }}>Déconnexion</Button>
       </header>

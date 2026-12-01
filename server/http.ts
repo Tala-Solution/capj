@@ -61,6 +61,23 @@ export function readJson(req: IncomingMessage, limit = 1_000_000): Promise<Body>
   });
 }
 
+// Corps brut (envoi de fichier), limité en taille.
+export function readRaw(req: IncomingMessage, limit: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const declared = Number(req.headers['content-length'] || 0);
+    if (declared > limit) { reject(new HttpError(413, 'Fichier trop volumineux.')); req.resume(); return; }
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size > limit) { reject(new HttpError(413, 'Fichier trop volumineux.')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
 export function parseCookies(header = ''): Record<string, string> {
   const out: Record<string, string> = {};
   header.split(';').forEach((p) => {

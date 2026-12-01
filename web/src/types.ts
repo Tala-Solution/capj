@@ -30,7 +30,7 @@ export interface Column {
 }
 export interface Ticket {
   id: number; project_id: number; column_id: number; title: string; domain_id: number | null; type_id: number | null;
-  size: 'S' | 'M' | 'L' | null; assignee_id: number | null; author_id: number; notes: string; position: number;
+  size: 'S' | 'M' | 'L' | null; assignee_id: number | null; author_id: number; description: string; position: number;
   done_at: string | null; created_at: string;
 }
 export interface Member { id: number; name: string; role: Role }
@@ -44,7 +44,12 @@ export interface Board {
   burndown: { points: BurndownPoint[]; total: number; alert: boolean };
   columns: Column[]; tickets: Ticket[]; members: Member[]; domains: Domain[]; types: TicketType[];
   wip: { per_person: Record<string, number>; limit: number };
+  attachment_counts: Record<string, number>; // pièces jointes par ticket (hors images collées)
   role: Role; me: number; read_only: boolean; filters: Partial<Filters> | null;
+}
+export interface Attachment {
+  id: number; ticket_id: number; name: string; mime: string; size: number; is_image: boolean; inline: boolean;
+  author_id: number | null; author_name: string | null; created_at: string; url: string;
 }
 export interface HistoryEntry { id: number; field: string; old_value: string | null; new_value: string | null; at: string; user_name: string | null }
 export interface Decision {

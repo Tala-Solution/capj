@@ -129,6 +129,61 @@ test('Limite « en cours » : alerte, jamais blocage', async () => {
   assert.ok(last?.data.warnings.some((w: Json) => w.includes('limite 2')), 'alerte au 3e ticket en cours');
 });
 
+// Envoi d'un fichier brut (comme le fait l'interface).
+async function upload(c: Client, ticketId: number, name: string, data: Buffer, type: string, inline = false): Promise<Response> {
+  const res = await fetch(`${base}/api/tickets/${ticketId}/attachments${inline ? '?inline=1' : ''}`, {
+    method: 'POST', body: data,
+    headers: { 'Content-Type': type, 'X-Requested-With': 'capj', 'X-Filename': encodeURIComponent(name), cookie: c.cookie },
+  });
+  return { status: res.status, data: await res.json(), headers: res.headers };
+}
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+test('Description riche et pièces jointes : envoi, liste, téléchargement, droits, nettoyage', async () => {
+  const board = (await collab.call('GET', `/api/projects/${projectId}`)).data;
+  const t = board.tickets[1];
+  // Image collée dans la description (signature PNG vérifiée), puis fichier joint.
+  const img = await upload(collab, t.id, 'capture.png', PNG, 'image/png', true);
+  assert.equal(img.status, 200, JSON.stringify(img.data));
+  assert.equal(img.data.attachment.is_image, true);
+  assert.equal((await upload(collab, t.id, 'faux.png', Buffer.from('<svg onload=alert(1)>'), 'image/png', true)).status, 400, 'une fausse image est refusée');
+  const pdf = await upload(collab, t.id, 'cahier des charges é.pdf', Buffer.from('%PDF-1.4 test'), 'application/pdf');
+  assert.equal(pdf.status, 200);
+  const desc = `<p>Voir <b>maquette</b></p><img src="${img.data.attachment.url}">`;
+  assert.equal((await collab.call('PATCH', `/api/tickets/${t.id}`, { description: desc })).status, 200);
+  const fresh = (await admin.call('GET', `/api/projects/${projectId}`)).data;
+  assert.equal(fresh.tickets.find((x: Json) => x.id === t.id).description, desc);
+  assert.equal(fresh.attachment_counts[t.id], 1, 'les images collées ne comptent pas comme pièces jointes');
+  // Liste et téléchargement (image affichable, autre fichier forcé en téléchargement).
+  const list = await admin.call('GET', `/api/tickets/${t.id}/attachments`);
+  assert.deepEqual(list.data.attachments.map((a: Json) => a.name), ['cahier des charges é.pdf']);
+  const getImg = await fetch(base + img.data.attachment.url, { headers: { cookie: admin.cookie } });
+  assert.equal(getImg.headers.get('content-type'), 'image/png');
+  assert.ok(Buffer.from(await getImg.arrayBuffer()).equals(PNG));
+  const getPdf = await fetch(base + pdf.data.attachment.url, { headers: { cookie: admin.cookie } });
+  assert.equal(getPdf.headers.get('content-type'), 'application/octet-stream');
+  assert.match(getPdf.headers.get('content-disposition') ?? '', /^attachment;/);
+  assert.equal(await getPdf.text(), '%PDF-1.4 test');
+  // Une autre organisation ne voit rien ; sans session, pas d'envoi.
+  const other = await signupVerified('Curieux', 'curieux@autre.fr');
+  assert.equal((await fetch(base + pdf.data.attachment.url, { headers: { cookie: other.cookie } })).status, 404);
+  assert.equal((await upload(client(), t.id, 'x.txt', Buffer.from('x'), 'text/plain')).status, 401);
+  // Taille maximale.
+  assert.equal((await upload(collab, t.id, 'gros.bin', Buffer.alloc(10 * 1024 * 1024 + 1), 'application/octet-stream')).status, 413);
+  // Un collaborateur ne retire que ses pièces jointes ; l'historique garde la trace.
+  const adminFile = await upload(admin, t.id, 'note.txt', Buffer.from('hello'), 'text/plain');
+  assert.equal((await collab.call('DELETE', `/api/attachments/${adminFile.data.attachment.id}`)).status, 403);
+  assert.equal((await collab.call('DELETE', `/api/attachments/${pdf.data.attachment.id}`)).status, 200);
+  const hist = (await admin.call('GET', `/api/tickets/${t.id}/history`)).data.entries;
+  assert.ok(hist.some((e: Json) => e.field === 'pièce jointe' && e.old_value === 'cahier des charges é.pdf' && e.new_value === null));
+  assert.ok(hist.some((e: Json) => e.field === 'description' && e.new_value === null), 'la description n\'est pas recopiée dans l\'historique');
+  // Image retirée de la description : fichier supprimé.
+  assert.equal((await collab.call('PATCH', `/api/tickets/${t.id}`, { description: '<p>Sans image</p>' })).status, 200);
+  assert.equal((await fetch(base + img.data.attachment.url, { headers: { cookie: admin.cookie } })).status, 404);
+  // Description vide normalisée.
+  assert.equal((await collab.call('PATCH', `/api/tickets/${t.id}`, { description: '<p><br></p>' })).data.ticket.description, '');
+});
+
 test('Critère : un collaborateur ne supprime ni projet, ni n\'invite, ni ne retire un membre (API directe)', async () => {
   assert.equal((await collab.call('DELETE', `/api/projects/${projectId}`, { confirm_name: 'Lancement' })).status, 403);
   assert.equal((await collab.call('POST', '/api/org/invitations', { email: 'x@y.fr', role: 'collaborateur' })).status, 403);

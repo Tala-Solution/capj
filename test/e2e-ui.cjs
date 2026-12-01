@@ -53,13 +53,44 @@ const out = process.argv[3] || '/tmp';
   // Bouton « étape suivante »
   await a.locator('.tcard .next').first().click();
   await a.waitForTimeout(400);
-  // Ouvre une fiche ticket, assigne, enregistre.
-  await a.locator('.tcard').nth(2).click();
+  // Clic : aperçu en lecture seule. Double-clic : popup d'édition (description riche, image collée, pièce jointe).
+  const card = a.locator('.tcard').nth(2);
+  await card.click();
   await a.waitForSelector('.ticket-panel');
-  await a.click('.ticket-panel .tailles >> text=M');
-  await a.click('.ticket-panel button[type=submit]');
-  await a.waitForSelector('text=Ticket enregistré.');
-  if ((await a.locator('.tcard.selected').count()) !== 1) throw new Error('carte sélectionnée absente');
+  if (await a.locator('.ticket-panel input, .ticket-panel select, .ticket-panel textarea').count()) throw new Error("l'aperçu doit être en lecture seule");
+  await card.dblclick();
+  await a.waitForSelector('dialog.edition[open]');
+  await a.click('dialog.edition .tailles >> text=M');
+  const zone = a.locator('dialog.edition .zone');
+  await zone.click();
+  await a.keyboard.type('Brancher le paiement ');
+  await a.keyboard.press('Control+b');
+  await a.keyboard.type('Stripe Checkout');
+  await a.keyboard.press('Control+b');
+  await a.keyboard.press('Enter');
+  await a.click('dialog.edition button[aria-label="Liste de cases à cocher"]');
+  await a.keyboard.type('Paiement test accepté');
+  // Collage d'une capture d'écran (image PNG dans le presse-papiers).
+  await zone.evaluate(async (el) => {
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([png], 'capture.png', { type: 'image/png' }));
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await a.waitForSelector('dialog.edition .zone img[src^="/api/attachments/"]');
+  // Pièce jointe par le sélecteur de fichiers.
+  await a.setInputFiles('dialog.edition .depot input', { name: 'maquette-paiement.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
+  await a.waitForSelector('dialog.edition .pj >> text=maquette-paiement.pdf');
+  await a.screenshot({ path: `${out}/1b-edition.png` });
+  await a.click('dialog.edition button[type=submit]');
+  await a.waitForSelector('dialog.edition', { state: 'detached' });
+  await a.waitForSelector('.ticket-panel .rich b >> text=Stripe Checkout');
+  await a.waitForSelector('.ticket-panel .rich img');
+  await a.waitForSelector('.ticket-panel ul[data-type="checklist"] li >> text=Paiement test accepté');
+  await a.waitForSelector('.ticket-panel .pj >> text=maquette-paiement.pdf');
+  await a.waitForSelector('.tcard.selected .clip');
+  const imgOk = await a.locator('.ticket-panel .rich img').evaluate((img) => img.complete && img.naturalWidth > 0);
+  console.log('image collée affichée dans l\'aperçu :', imgOk);
   await a.screenshot({ path: `${out}/1-tableau.png`, fullPage: true });
   await a.keyboard.press('Escape');
   await a.waitForSelector('.ticket-panel', { state: 'detached' });
@@ -114,6 +145,7 @@ const out = process.argv[3] || '/tmp';
   await a.goto(base + '/profil'); await a.selectOption('select[name=theme]', 'sombre'); await a.click('text=Enregistrer >> nth=0');
   await a.waitForTimeout(300);
   await a.goto(base + `/projets/${pid}`); await a.waitForSelector('.tcard');
+  await a.locator('.tcard').first().click(); await a.waitForSelector('.ticket-panel');
   await a.screenshot({ path: `${out}/6-sombre.png` });
   // Débordement horizontal à 360 px ?
   const overflow = await b.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

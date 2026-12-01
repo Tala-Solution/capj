@@ -22,9 +22,18 @@ const MIGRATIONS: [name: string, sql: string][] = [
   ['2026-12-01-theme-clair-par-defaut', `
     ALTER TABLE users ALTER COLUMN theme SET DEFAULT 'clair';
     UPDATE users SET theme = 'clair' WHERE theme = 'auto';`],
+  // « Notes » devient « Description » (HTML) : le texte existant est échappé et ses retours à la ligne conservés.
+  ['2026-12-01-notes-vers-description', `
+    DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'tickets' AND column_name = 'notes') THEN
+        ALTER TABLE tickets RENAME COLUMN notes TO description;
+        UPDATE tickets SET description = '<p>' || replace(replace(replace(replace(description, '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), E'\\n', '<br>') || '</p>'
+          WHERE description <> '';
+      END IF;
+    END $$;`],
 ];
 
-export type Param = string | number | boolean | null | undefined;
+export type Param = string | number | boolean | null | undefined | Buffer;
 // Ligne renvoyée par une requête quand aucun type précis n'est donné.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Row = Record<string, any>;

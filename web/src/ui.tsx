@@ -29,8 +29,9 @@ export function Button({ primary, danger, ghost, small, noArrow, className, chil
 
 // Petit intitulé de section : trait dégradé + majuscules violettes.
 export const Pastille = ({ children }: { children: ReactNode }) => <div className="pastille">{children}</div>;
-export const Avatar = ({ name, online, title }: { name?: string; online?: boolean; title?: string }) => (
-  <span className={`avatar${online ? ' online' : ''}`} title={title}>{initials(name)}</span>
+// Avatar : initiales sur une couleur de la palette, stable pour une même personne (colorKey = identifiant).
+export const Avatar = ({ name, online, title, colorKey }: { name?: string; online?: boolean; title?: string; colorKey?: number }) => (
+  <span className={`avatar c${(colorKey ?? 0) % 4}${online ? ' online' : ''}`} title={title}>{initials(name)}</span>
 );
 export function Progress({ pct, label }: { pct: number; label: string }) {
   return (
@@ -82,19 +83,24 @@ export function Form({ onSubmit, children, className, style }: {
 }
 
 // ---------- Fenêtre modale (élément <dialog> natif : focus et touche Échap gérés par le navigateur) ----------
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+// beforeClose : appelée avant de fermer (Échap ou ✕) ; renvoyer false garde la fenêtre ouverte (modifications non enregistrées).
+export function Modal({ title, onClose, children, className, beforeClose, heading }: {
+  title: string; onClose: () => void; children: ReactNode; className?: string; beforeClose?: () => boolean; heading?: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
+  const tryClose = () => { if (!beforeClose || beforeClose()) ref.current?.close(); };
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
     return () => { if (d?.open) d.close(); };
   }, []);
   return (
-    <dialog ref={ref} aria-label={title} onClose={onClose}>
+    <dialog ref={ref} aria-label={title} onClose={onClose} className={className}
+      onCancel={(e) => { if (beforeClose && !beforeClose()) e.preventDefault(); }}>
       <div className="dhead">
-        <h2 style={{ margin: 0 }}>{title}</h2>
+        {heading ?? <h2 style={{ margin: 0 }}>{title}</h2>}
         <span className="spacer" />
-        <button type="button" className="icon ghost" aria-label="Fermer" onClick={() => ref.current?.close()}>✕</button>
+        <button type="button" className="icon ghost" aria-label="Fermer" onClick={tryClose}>✕</button>
       </div>
       <div className="dbody">{children}</div>
     </dialog>
