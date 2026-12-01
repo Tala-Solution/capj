@@ -448,14 +448,15 @@ function createApp(opts = {}) {
   // ===================================================================
   // ABONNEMENT (paiement simulé : à remplacer par Stripe Checkout / Billing)
   // ===================================================================
+  // Abonnement et facturation : réservés aux admins (consultation comprise).
   router.add('GET', '/api/org/billing', async (ctx) => {
-    const c = await requireOrg(ctx);
+    const c = requireAdmin(await requireOrg(ctx));
     const plans = Object.entries(D.PLANS).filter(([k]) => k !== 'essai').map(([k, p]) => ({ key: k, ...planInfo(k), annual: D.planPrice(k, 'annuel') }));
     return {
       plan: c.org.plan, billing_cycle: c.org.billing_cycle, sub_status: c.org.sub_status, trial_ends_at: c.org.trial_ends_at, read_only: isReadOnly(c.org),
       purge_at: isReadOnly(c.org) ? c.org.trial_ends_at + D.READONLY_RETENTION_DAYS * DAY : null,
       plans, usage: await orgUsage(c.org.id),
-      invoices: c.isAdmin ? await all('SELECT id, number, plan, cycle, amount_ht, created_at FROM invoices WHERE org_id = ? ORDER BY id DESC', c.org.id) : [],
+      invoices: await all('SELECT id, number, plan, cycle, amount_ht, created_at FROM invoices WHERE org_id = ? ORDER BY id DESC', c.org.id),
     };
   });
 

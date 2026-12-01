@@ -155,7 +155,8 @@ async function route() {
     else if (path === '/') view = await viewProjects();
     else if ((m = path.match(/^\/projets\/(\d+)(?:\/(\w+))?$/))) view = await viewProject(Number(m[1]), m[2] || 'tableau', params);
     else if (path === '/equipe') view = await viewTeam();
-    else if (path === '/abonnement') view = await viewBilling();
+    else if (path === '/abonnement') view = state.org?.role === 'admin' ? await viewBilling()
+      : layout(h('div', { class: 'card narrow center stack' }, h('h1', {}, 'Abonnement'), h('p', {}, 'L\'abonnement et la facturation sont gérés par les admins de votre organisation.'), h('a', { href: '/', 'data-link': true }, 'Retour aux projets')));
     else if (path === '/profil') view = viewProfile();
     else if (path === '/corbeille') view = await viewTrash();
     else if (path === '/retours') view = await viewFeedback();

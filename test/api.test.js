@@ -129,6 +129,8 @@ test('Critère : un collaborateur ne supprime ni projet, ni n\'invite, ni ne ret
   assert.equal((await collab.call('DELETE', `/api/org/members/${leo.id}`)).status, 403);
   assert.equal((await collab.call('PATCH', `/api/org/members/${leo.id}`, { role: 'admin' })).status, 403);
   assert.equal((await collab.call('POST', '/api/org/billing/subscribe', { plan: 'equipe', card: '4242424242424242' })).status, 403);
+  assert.equal((await collab.call('GET', '/api/org/billing')).status, 403, 'abonnement invisible pour un collaborateur');
+  assert.equal((await admin.call('GET', '/api/org/billing')).status, 200);
   const org = await collab.call('GET', '/api/org');
   assert.equal(org.data.invitations.length, 0, 'les invitations ne sont pas exposées au collaborateur');
 });
