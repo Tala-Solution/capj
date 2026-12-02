@@ -6,3 +6,5 @@ dist/
 data/
 *.log
 !.env.production.example
+# Clés de déploiement locales (à coller dans les secrets GitHub, puis à supprimer)
+.cles/

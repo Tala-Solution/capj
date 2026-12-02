@@ -4,8 +4,11 @@
 # - Push sur la branche « production » (ou bouton « Run workflow ») : en plus, image Docker publiée
 #   sur GitHub (ghcr.io) puis déploiement sur le VPS par SSH, avec contrôle de santé.
 # L'image est publiée sous l'organisation du dépôt : ghcr.io/tala-solution/capj (jeton automatique de GitHub Actions).
-# Secrets GitHub à créer (Settings › Secrets and variables › Actions), comme pour IzyInbox :
-#   VPS_HOST, VPS_USERNAME, VPS_SSH_KEY, et si besoin VPS_SSH_PASSPHRASE, VPS_SSH_PORT, VPS_PASSWORD.
+# Secrets GitHub (Settings › Secrets and variables › Actions › Secrets) :
+#   VPS_HOST (187.77.171.192), VPS_USERNAME (root), VPS_SSH_KEY (clé privée de déploiement),
+#   SMTP_PASS (mot de passe de la boîte mail d'envoi) ; si besoin VPS_SSH_PORT.
+# Variable GitHub facultative (onglet Variables) : CAPJ_DOMAIN (par défaut capj.srv1646635.hstgr.cloud).
+# Au premier déploiement, le VPS crée lui-même la base « capj » et ~/capj/.env : rien à faire à la main.
 # =============================================================================
 name: Tests et déploiement
 
@@ -96,7 +99,11 @@ jobs:
           target: "~/capj"
       - name: Mettre à jour le conteneur
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          CAPJ_DOMAIN: ${{ vars.CAPJ_DOMAIN || 'capj.srv1646635.hstgr.cloud' }}
         with:
+          envs: SMTP_PASS,CAPJ_DOMAIN
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
           password: ${{ secrets.VPS_PASSWORD }}
@@ -106,10 +113,21 @@ jobs:
             set -e
             cd ~/capj
             chmod +x deploy/*.sh
-            # Les secrets restent sur le VPS : le fichier .env est créé une fois à la main (voir doc/DEPLOIEMENT.md).
+            # Premier déploiement : le VPS crée la base « capj » (mot de passe tiré au hasard, gardé seulement
+            # dans ~/capj/.env) et le fichier .env. Ensuite, .env n'est plus jamais réécrit.
             if [ ! -f .env ]; then
-              echo "❌ ~/capj/.env est absent. Créez-le à partir de .env.production.example (doc/DEPLOIEMENT.md, étape 3), puis relancez le déploiement."
-              exit 1
+              PG=$(docker ps --filter network=postgresql-iuel_default --filter ancestor=postgres:17 --format '{{.Names}}' | head -n1)
+              [ -n "$PG" ] || { echo "❌ Aucun conteneur PostgreSQL sur le réseau postgresql-iuel_default."; exit 1; }
+              echo "🗄️  Création de la base capj dans $PG…"
+              DB_LINES=$(./deploy/init-db.sh "$PG" | grep -E '^(DATABASE_URL|PG_CONTAINER)=')
+              umask 077
+              sed -e "s#^CAPJ_DOMAIN=.*#CAPJ_DOMAIN=${CAPJ_DOMAIN}#" \
+                  -e "s#^APP_URL=.*#APP_URL=https://${CAPJ_DOMAIN}#" \
+                  -e '/^DATABASE_URL=/d' -e '/^PG_CONTAINER=/d' -e '/^SMTP_PASS=/d' \
+                  .env.production.example > .env
+              printf '%s\n' "$DB_LINES" >> .env
+              printf 'SMTP_PASS=%s\n' "$SMTP_PASS" >> .env
+              echo "✅ ~/capj/.env créé (domaine : ${CAPJ_DOMAIN})."
             fi
             IMAGE="${{ env.IMAGE }}:${{ github.sha }}"
             # Jeton valable le temps du déploiement seulement ; la session Docker est fermée ensuite.

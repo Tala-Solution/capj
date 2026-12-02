@@ -4,6 +4,9 @@
 # - PostgreSQL tourne dans le projet Docker « postgresql-iuel » : CapJ rejoint son réseau.
 # - Les réglages (base, e-mails, domaine) sont dans ~/capj/.env sur le VPS (modèle : .env.production.example).
 # =============================================================================
+# Nom de projet figé : le réseau s'appelle toujours capj_default, quel que soit le dossier.
+name: capj
+
 services:
   capj:
     image: ${DOCKER_IMAGE:-ghcr.io/tala-solution/capj:latest}
@@ -18,12 +21,9 @@ services:
       - "127.0.0.1:${CAPJ_LOCAL_PORT:-3100}:3000"
     labels:
       - "traefik.enable=true"
-      # Noms de routeurs propres à CapJ (ceux d'IzyInbox s'appellent « app ») : ils ne doivent pas se mélanger.
-      - "traefik.http.routers.capj.entrypoints=web"
-      - "traefik.http.routers.capj.rule=Host(`${CAPJ_DOMAIN}`)"
-      - "traefik.http.routers.capj.middlewares=capj-https"
-      - "traefik.http.middlewares.capj-https.redirectscheme.scheme=https"
-      - "traefik.http.middlewares.capj-https.redirectscheme.permanent=true"
+      # Traefik tourne en réseau « host » et redirige déjà tout le HTTP vers HTTPS : un seul routeur suffit.
+      # Il joint CapJ par son réseau capj_default (noms de routeurs propres à CapJ, distincts d'EasyFret).
+      - "traefik.docker.network=capj_default"
       - "traefik.http.routers.capj-secure.entrypoints=websecure"
       - "traefik.http.routers.capj-secure.rule=Host(`${CAPJ_DOMAIN}`)"
       - "traefik.http.routers.capj-secure.tls=true"

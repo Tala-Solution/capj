@@ -14,46 +14,27 @@ Pendant la bêta, `PAIEMENT=beta` : CapJ est gratuit, sans paiement simulé, san
 ## Mise en place (une seule fois)
 
 ### 1. Domaine
-Faire pointer le domaine vers le VPS : chez le registraire de `capj.fr`, un enregistrement **A** `capj.fr` → adresse IP du VPS (la même qu'IzyInbox). Attendre que `ping capj.fr` réponde avec cette adresse : Let's Encrypt en a besoin pour créer le certificat.
+En attendant `capj.fr`, CapJ est publié sur **`capj.srv1646635.hstgr.cloud`**, un sous-domaine du VPS déjà dirigé vers lui (comme EasyFret). Pour passer à `capj.fr` plus tard : enregistrement **A** `capj.fr` → `187.77.171.192`, variable GitHub `CAPJ_DOMAIN=capj.fr`, puis modifier `CAPJ_DOMAIN` et `APP_URL` dans `~/capj/.env` sur le VPS.
 
 ### 2. Secrets GitHub
-Dans `Tala-Solution/capj` › Settings › Secrets and variables › Actions, créer les mêmes secrets que pour IzyInbox (ils sont propres à chaque dépôt) :
+Dans `Tala-Solution/capj` › Settings › Secrets and variables › Actions › **Secrets** :
 
 | Secret | Contenu |
 |---|---|
-| `VPS_HOST` | adresse IP du VPS |
-| `VPS_USERNAME` | utilisateur SSH |
-| `VPS_SSH_KEY` | clé SSH privée (ou `VPS_PASSWORD` si connexion par mot de passe) |
-| `VPS_SSH_PASSPHRASE` | facultatif |
-| `VPS_SSH_PORT` | facultatif (22 par défaut) |
+| `VPS_HOST` | `187.77.171.192` |
+| `VPS_USERNAME` | `root` |
+| `VPS_SSH_KEY` | la clé privée de déploiement (fichier `.cles/capj_deploy` du dossier local, lignes `BEGIN` et `END` comprises) ; sa clé publique est déjà installée sur le VPS |
+| `SMTP_PASS` | mot de passe de la boîte mail d'envoi (`contact@tala-solution.com`) |
 
-L'image est publiée sous l'organisation **Tala-Solution** avec le jeton automatique de GitHub Actions : aucun jeton personnel à créer. Après le premier déploiement, le paquet `capj` apparaît dans Tala-Solution › Packages ; il reste privé.
+Onglet **Variables** (facultatif) : `CAPJ_DOMAIN` si le domaine n'est plus `capj.srv1646635.hstgr.cloud`.
 
-### 3. Sur le VPS : base de données et fichier `.env`
-Lancer un premier déploiement (étape suivante) : il copie les fichiers dans `~/capj` puis s'arrête, car `.env` n'existe pas encore. Ensuite, en SSH sur le VPS :
+L'image est publiée sous l'organisation **Tala-Solution** avec le jeton automatique de GitHub Actions : aucun jeton personnel à créer. Le paquet `capj` reste privé.
 
-```bash
-cd ~/capj
-# Nom du conteneur PostgreSQL (celui du réseau postgresql-iuel_default)
-docker ps --filter network=postgresql-iuel_default --format '{{.Names}}'
+### 3. Base de données et `.env` : automatiques
+Au premier déploiement, le VPS crée l'utilisateur et la base `capj` dans le conteneur `postgresql-iuel-postgresql-1` (mot de passe tiré au hasard), puis `~/capj/.env` à partir de `.env.production.example`. Ce fichier n'est ensuite plus jamais réécrit : pour changer un réglage, le modifier sur le VPS (`nano ~/capj/.env`) puis `docker compose up -d`.
 
-# Crée l'utilisateur et la base « capj », et affiche DATABASE_URL et PG_CONTAINER
-./deploy/init-db.sh NOM_DU_CONTENEUR
-
-# Fichier de réglages : partir du modèle et le compléter (DATABASE_URL, PG_CONTAINER, SMTP_PASS…)
-cp .env.production.example .env
-nano .env
-chmod 600 .env
-```
-
-### 4. Vérifier que Traefik voit CapJ
-IzyInbox utilise les réseaux `default` et `postgresql-iuel_default` ; CapJ fait pareil. Vérifier à quels réseaux Traefik est branché :
-
-```bash
-docker inspect $(docker ps --filter name=traefik -q) --format '{{json .NetworkSettings.Networks}}'
-```
-
-Si Traefik n'est pas sur `postgresql-iuel_default`, ajouter son réseau à `docker-compose.yml` (section `networks`) comme pour IzyInbox.
+### 4. Traefik
+Traefik tourne en réseau `host` sur le VPS et redirige déjà tout le HTTP vers HTTPS. CapJ lui indique son réseau (`traefik.docker.network=capj_default`) : rien à régler.
 
 ### 5. Sauvegarde quotidienne
 ```bash
