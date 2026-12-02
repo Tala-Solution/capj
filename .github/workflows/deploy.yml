@@ -51,7 +51,6 @@ jobs:
     needs: tests
     if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/production'
     runs-on: ubuntu-latest
-    environment: prod
     permissions:
       contents: read
       packages: write
@@ -80,6 +79,7 @@ jobs:
     name: Déploiement sur le VPS
     needs: image
     runs-on: ubuntu-latest
+    environment: prod
     permissions:
       contents: read
       packages: read   # le VPS télécharge l'image privée avec le jeton (temporaire) de ce déploiement
