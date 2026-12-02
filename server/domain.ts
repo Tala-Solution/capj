@@ -21,7 +21,7 @@ export function planPrice(plan: PlanKey, cycle: Cycle): number {
 
 // ---------- Règles du jeu par défaut ----------
 export const DEFAULT_RULES = `Filtre de périmètre
-- Un ticket entre dans le périmètre s'il est indispensable à la date cible. Sinon : « Plus tard ».
+- Un ticket entre dans un cap s'il est indispensable à sa date cible. Sinon, il reste dans le backlog.
 - Une idée qu'on ne sait pas encore classer va au « Parking ».
 
 Flux
@@ -34,7 +34,7 @@ Décisions
 
 Rituels
 - Point quotidien de 10 minutes : hier, aujourd'hui, ce qui bloque.
-- Revue hebdomadaire de la courbe : si elle dérape, on sort un ticket du périmètre.`;
+- Revue hebdomadaire de la courbe : si elle dérape, on sort un ticket du cap (il retourne au backlog).`;
 
 // ---------- Modèles de projet (aucun ticket créé) ----------
 export interface TemplateColumn { name: string; in_scope: number; is_done?: number; is_wip?: number; folded?: number; wip_limit?: number | null }
@@ -44,8 +44,7 @@ const BASE_COLUMNS: TemplateColumn[] = [
   { name: 'En cours',  in_scope: 1, is_wip: 1 },
   { name: 'À tester',  in_scope: 1, is_wip: 1 },
   { name: 'Fait',      in_scope: 1, is_done: 1 },
-  { name: 'Plus tard', in_scope: 0, folded: 1 },
-  { name: 'Parking',   in_scope: 0, folded: 1 },
+  { name: 'Parking',   in_scope: 0, folded: 1 }, // tickets bloqués ; « Plus tard » est remplacé par le backlog
 ];
 export const TEMPLATES: Record<string, Template> = {
   vierge: { label: 'Vierge', columns: BASE_COLUMNS, domains: [], types: ['Tâche', 'Problème', 'Amélioration'] },
@@ -56,13 +55,13 @@ export const TEMPLATES: Record<string, Template> = {
   },
   lancement: {
     label: 'Lancement de produit',
-    columns: [{ name: 'À faire', in_scope: 1 }, { name: 'En cours', in_scope: 1, is_wip: 1 }, { name: 'À valider', in_scope: 1, is_wip: 1 }, { name: 'Fait', in_scope: 1, is_done: 1 }, { name: 'Plus tard', in_scope: 0, folded: 1 }, { name: 'Parking', in_scope: 0, folded: 1 }],
+    columns: [{ name: 'À faire', in_scope: 1 }, { name: 'En cours', in_scope: 1, is_wip: 1 }, { name: 'À valider', in_scope: 1, is_wip: 1 }, { name: 'Fait', in_scope: 1, is_done: 1 }, { name: 'Parking', in_scope: 0, folded: 1 }],
     domains: ['Produit', 'Marketing', 'Ventes', 'Support', 'Juridique'],
     types: ['Tâche', 'Livrable', 'Risque'],
   },
   evenement: {
     label: 'Événement',
-    columns: [{ name: 'À faire', in_scope: 1 }, { name: 'En cours', in_scope: 1, is_wip: 1 }, { name: 'À confirmer', in_scope: 1, is_wip: 1 }, { name: 'Fait', in_scope: 1, is_done: 1 }, { name: 'Plus tard', in_scope: 0, folded: 1 }, { name: 'Parking', in_scope: 0, folded: 1 }],
+    columns: [{ name: 'À faire', in_scope: 1 }, { name: 'En cours', in_scope: 1, is_wip: 1 }, { name: 'À confirmer', in_scope: 1, is_wip: 1 }, { name: 'Fait', in_scope: 1, is_done: 1 }, { name: 'Parking', in_scope: 0, folded: 1 }],
     domains: ['Lieu', 'Logistique', 'Programme', 'Communication', 'Budget'],
     types: ['Tâche', 'Réservation', 'Prestataire'],
   },
@@ -149,4 +148,23 @@ export function burndown(project: WorkCalendar & { start_date: string; target_da
   const last2 = past.slice(-2);
   const alert = last2.length === 2 && last2.every((p) => (p.actual ?? 0) > p.ideal);
   return { points, total, alert };
+}
+
+// ---------- Caps ----------
+// Un projet avance par caps successifs. Le cap en cours est le premier non clôturé, dans l'ordre des dates :
+// c'est lui qui donne le compte à rebours et la courbe d'avancement.
+export interface CapLike { id: number; target_date: string; closed_at: string | null }
+export function sortCaps<T extends CapLike>(caps: T[]): T[] {
+  return [...caps].sort((a, b) => a.target_date.localeCompare(b.target_date) || a.id - b.id);
+}
+export function activeCap<T extends CapLike>(caps: T[]): T | null {
+  return sortCaps(caps).find((c) => !c.closed_at) ?? null;
+}
+// Début d'un cap : le lendemain de la date du cap précédent, ou le début du projet pour le premier.
+export function capStart(projectStart: string, caps: CapLike[], capId: number): string {
+  const sorted = sortCaps(caps);
+  const i = sorted.findIndex((c) => c.id === capId);
+  if (i <= 0) return projectStart;
+  const next = iso(new Date(parseDay(sorted[i - 1].target_date).getTime() + 86400000));
+  return next > projectStart ? next : projectStart;
 }

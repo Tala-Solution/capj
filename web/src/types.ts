@@ -16,6 +16,8 @@ export interface MeResponse { user: User | null; orgs?: OrgSummary[]; org?: Curr
 
 export interface ProjectSummary {
   id: number; name: string; description: string; start_date: string; target_date: string; archived: boolean;
+  active_cap: { id: number; name: string; target_date: string } | null; // le compte à rebours porte sur ce cap
+  end_date: string; overrun_days: number; // fin prévue (dernier cap) ; jours au-delà de la date cible du projet
   days_left: number; workdays_left: number; done: number; total: number; pct: number;
 }
 export interface Template { key: string; label: string }
@@ -32,6 +34,12 @@ export interface Ticket {
   id: number; project_id: number; column_id: number; title: string; domain_id: number | null; type_id: number | null;
   size: 'S' | 'M' | 'L' | null; assignee_id: number | null; author_id: number; description: string; position: number;
   done_at: string | null; created_at: string;
+  cap_id: number | null; // null = backlog (sans date)
+}
+// Étape datée d'un projet. Le cap « en cours » (active) est le premier non clôturé.
+export interface Cap {
+  id: number; project_id: number; name: string; description: string; target_date: string; start_date: string;
+  closed_at: string | null; left_count: number | null; total: number; done: number; active: boolean;
 }
 export interface Member { id: number; name: string; role: Role }
 export interface Domain { id: number; name: string; decider_id: number | null }
@@ -42,6 +50,7 @@ export interface Filters { assignee: string; domain: string; type: string; text:
 export interface Board {
   project: Project; summary: ProjectSummary;
   burndown: { points: BurndownPoint[]; total: number; alert: boolean };
+  caps: Cap[]; active_cap_id: number | null;
   columns: Column[]; tickets: Ticket[]; members: Member[]; domains: Domain[]; types: TicketType[];
   wip: { per_person: Record<string, number>; limit: number };
   attachment_counts: Record<string, number>; // pièces jointes par ticket (hors images collées)
@@ -77,4 +86,4 @@ export interface Feedback {
   id: number; type: FeedbackType; rating: number | null; message: string; page: string; status: FeedbackStatus; created_at: string;
   user_name?: string | null; user_email?: string | null; org_name?: string | null; internal_note?: string;
 }
-export interface Mail { id: number; to_email: string; subject: string; body: string; created_at: string }
+export interface Mail { id: number; to_email: string; subject: string; body: string; created_at: string; status: 'simulé' | 'en cours' | 'envoyé' | 'échec'; error: string | null }

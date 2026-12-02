@@ -39,6 +39,12 @@ export interface TicketRow {
   id: number; org_id: number; project_id: number; column_id: number; title: string; domain_id: number | null;
   type_id: number | null; size: 'S' | 'M' | 'L' | null; assignee_id: number | null; author_id: number; description: string;
   position: number; done_at: string | null; deleted_at: number | null; created_at: string;
+  cap_id: number | null; // NULL = backlog
+}
+// Étape datée d'un projet (section 5.4).
+export interface CapRow {
+  id: number; org_id: number; project_id: number; name: string; description: string; target_date: string;
+  closed_at: string | null; left_count: number | null; created_at: string;
 }
 export interface DomainRow { id: number; org_id: number; project_id: number; name: string; decider_id: number | null }
 export interface TicketTypeRow { id: number; org_id: number; project_id: number; name: string }

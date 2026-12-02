@@ -6,6 +6,7 @@ import { Link, navigate } from '../router';
 import { useOrgSession } from '../session';
 import type { ProjectSummary, Template } from '../types';
 import { Button, Field, Form, Loading, Modal, Pastille, Progress, useLoad, useToast, val } from '../ui';
+import { DatePicker } from '../DatePicker';
 import { fmtDate, todayIso } from '../util';
 
 export function ProjectsPage() {
@@ -56,7 +57,11 @@ function ProjectCard({ p }: { p: ProjectSummary }) {
       {p.description && <p className="muted small">{p.description}</p>}
       <div className="row" style={{ margin: '10px 0' }}>
         <span className="countdown" style={{ fontSize: '1.5rem' }}>{p.days_left >= 0 ? `J-${p.days_left}` : `J+${-p.days_left}`}</span>
-        <span className="muted small">{p.workdays_left} jours ouvrés · cible {fmtDate(p.target_date)}</span>
+        <span className="muted small">{p.workdays_left} jours ouvrés · {p.active_cap ? `${p.active_cap.name}, cible ${fmtDate(p.active_cap.target_date)}` : `fin ${fmtDate(p.target_date)}`}</span>
+      </div>
+      <div className="small" style={{ margin: '-4px 0 10px' }}>
+        <span className="muted">Date cible {fmtDate(p.target_date)} · fin prévue {fmtDate(p.end_date)}</span>
+        {p.overrun_days > 0 && <span className="pill warn" style={{ marginLeft: 6 }} title="La fin prévue dépasse la date cible du projet">+{p.overrun_days} j</span>}
       </div>
       <Progress pct={p.pct} label="Avancement" />
       <div className="small muted" style={{ marginTop: 4 }}>{p.done} / {p.total} tickets faits ({p.pct} %)</div>
@@ -76,8 +81,8 @@ function NewProjectDialog({ templates, onClose }: { templates: Template[]; onClo
       }}>
         <Field label="Nom du projet"><input name="name" placeholder="Ex. : Lancement du site" required autoFocus /></Field>
         <div className="two">
-          <Field label="Date de début"><input name="start_date" type="date" defaultValue={todayIso()} /></Field>
-          <Field label="Date cible"><input name="target_date" type="date" required /></Field>
+          <Field label="Date de début"><DatePicker name="start_date" defaultValue={todayIso()} required /></Field>
+          <Field label="Date cible" hint="Elle devient la date du Cap 1. Vous pourrez ajouter d'autres caps ensuite."><DatePicker name="target_date" required min={todayIso()} placeholder="Choisir la date à tenir" /></Field>
         </div>
         <Field label="Modèle" hint="Le modèle prépare colonnes, domaines et types de tickets. Il ne crée aucun ticket.">
           <select name="template">{templates.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}</select>

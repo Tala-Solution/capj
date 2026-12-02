@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api';
 import type { Decision } from '../../types';
 import { Button, Field, Form, useToast, val } from '../../ui';
+import { DatePicker } from '../../DatePicker';
 import { fmtDate, todayIso } from '../../util';
 import type { TabProps } from './ProjectPage';
 
@@ -18,13 +19,13 @@ export function PilotageTab({ board }: TabProps) {
   const step = Math.ceil(pts.length / 8);
   const yTicks = [0, Math.round(max / 2), max];
   const last = pts.filter((p) => p.actual !== null).slice(-1)[0];
-  const outOfScope = board.columns.filter((c) => !c.in_scope).map((c) => `${c.name} : ${board.tickets.filter((t) => t.column_id === c.id).length}`).join(' · ');
+  const outOfScope = board.columns.filter((c) => !c.in_scope).map((c) => `${c.name} : ${board.tickets.filter((t) => t.column_id === c.id && t.cap_id === board.active_cap_id).length}`).join(' · ');
 
   return (
     <div className="stack">
       <div className="card chart">
         <h2>Courbe d'avancement</h2>
-        <p className="small muted">Tickets restants du périmètre, chaque jour ouvré. <span style={{ color: 'var(--accent)', fontWeight: 700 }}>━ Réel</span>   <span>┄ Rythme idéal</span></p>
+        <p className="small muted">Tickets restants du cap en cours, chaque jour ouvré. <span style={{ color: 'var(--accent)', fontWeight: 700 }}>━ Réel</span>   <span>┄ Rythme idéal</span></p>
         <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Courbe d'avancement : ${last?.actual ?? board.burndown.total} tickets restants sur ${board.burndown.total}`}>
           <g className="grid">{yTicks.map((v) => <line key={v} x1={L} x2={W - R} y1={y(v)} y2={y(v)} />)}</g>
           {yTicks.map((v) => <text key={`t${v}`} x={L - 8} y={y(v) + 4} textAnchor="end">{v}</text>)}
@@ -45,7 +46,7 @@ export function PilotageTab({ board }: TabProps) {
             return <li key={m.id}>{m.name} : {n} en cours{n > board.wip.limit && <span className="pill warn" style={{ marginLeft: 6 }}>limite {board.wip.limit}</span>}</li>;
           })}</ul>
         </div>
-        <div className="card"><h3>Hors périmètre</h3><p className="small">{outOfScope || '—'}</p></div>
+        <div className="card"><h3>Hors périmètre</h3><p className="small">Backlog : {board.tickets.filter((t) => t.cap_id === null).length}{outOfScope ? ` · ${outOfScope}` : ''}</p></div>
       </div>
     </div>
   );
@@ -85,7 +86,7 @@ export function DecisionsTab({ board, can, version }: TabProps) {
             <Field label="Raison"><textarea name="reason" rows={2} /></Field>
             <div className="two">
               <Field label="Qui tranche"><select name="decider_id" defaultValue={board.me}>{board.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>
-              <Field label="Date"><input name="decided_at" type="date" defaultValue={todayIso()} /></Field>
+              <Field label="Date"><DatePicker name="decided_at" defaultValue={todayIso()} required /></Field>
             </div>
             <Button type="submit" primary>Noter</Button>
           </Form>

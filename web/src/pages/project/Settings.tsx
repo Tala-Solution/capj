@@ -4,6 +4,7 @@ import { api } from '../../api';
 import { navigate } from '../../router';
 import { useSession } from '../../session';
 import { Button, Field, Form, Modal, useToast, val } from '../../ui';
+import { DatePicker } from '../../DatePicker';
 import type { TabProps } from './ProjectPage';
 
 const DAYS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
@@ -73,8 +74,11 @@ export function SettingsTab({ board, reload, can }: TabProps) {
           <Field label="Nom"><input name="name" defaultValue={p.name} /></Field>
           <Field label="Description"><textarea name="description" rows={2} defaultValue={p.description} /></Field>
           <div className="two">
-            <Field label="Date de début"><input name="start_date" type="date" defaultValue={p.start_date} /></Field>
-            <Field label="Date cible"><input name="target_date" type="date" defaultValue={p.target_date} /></Field>
+            <Field label="Date de début"><DatePicker name="start_date" defaultValue={p.start_date} required /></Field>
+            <Field label="Date cible" hint="L'engagement du projet. Un cap qui la dépasse déclenche une alerte."><DatePicker name="target_date" defaultValue={p.target_date} required min={p.start_date} /></Field>
+          </div>
+          <div className="two">
+            <Field label="Fin prévue" hint="Date du dernier cap : elle se règle dans la frise des caps."><DatePicker value={board.caps.at(-1)?.target_date ?? p.target_date} disabled /></Field>
           </div>
           <fieldset className="field" style={{ border: 0, padding: 0 }}>
             <legend className="legende">Jours ouvrés</legend>

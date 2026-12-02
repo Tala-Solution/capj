@@ -79,7 +79,7 @@ test('P1 – premier projet : inscription, organisation, projet, saisie rapide, 
   projectId = p.data.id;
   const board = await c.call('GET', `/api/projects/${projectId}`);
   assert.equal(board.data.tickets.length, 0, 'un modèle ne crée aucun ticket');
-  assert.deepEqual(board.data.columns.map((x: Json) => x.name), ['À faire', 'En cours', 'À tester', 'Fait', 'Plus tard', 'Parking']);
+  assert.deepEqual(board.data.columns.map((x: Json) => x.name), ['À faire', 'En cours', 'À tester', 'Fait', 'Parking'], '« Plus tard » est remplacé par le backlog');
   columns = Object.fromEntries(board.data.columns.map((x: Json) => [x.name, x.id]));
   const titles = Array.from({ length: 10 }, (_, i) => `Ticket ${i + 1}`);
   const q = await c.call('POST', `/api/projects/${projectId}/tickets`, { titles });
@@ -223,6 +223,8 @@ test('Critère : une organisation ne voit jamais les données d\'une autre', asy
     ['PUT', `/api/projects/${projectId}/columns/order`, { ids: [] }], ['POST', `/api/projects/${projectId}/domains`, { name: 'x' }],
     ['PATCH', `/api/domains/${board.domains[0].id}`, { name: 'x' }], ['DELETE', `/api/types/${board.types[0].id}`],
     ['PUT', `/api/projects/${projectId}/filters`, {}], ['GET', `/api/projects/${projectId}/events`], ['POST', `/api/trash/${projectId}/restore`],
+    ['POST', `/api/projects/${projectId}/caps`, { target_date: '2027-05-01' }], ['PATCH', `/api/caps/${board.caps[0].id}`, { name: 'pirate' }],
+    ['DELETE', `/api/caps/${board.caps[0].id}`], ['POST', `/api/caps/${board.caps[0].id}/close`, {}],
   ];
   for (const [m, p, b] of checks) {
     const r = await other.call(m, p, b);
@@ -278,6 +280,64 @@ test('Temps réel : un déplacement apparaît chez un autre membre en moins de 2
   assert.ok(at - start < 2000, `${at - start} ms`);
 });
 
+test('Caps et backlog : cap en cours, backlog sans date, sortie du cap, clôture', async () => {
+  const load = async () => (await admin.call('GET', `/api/projects/${projectId}`)).data;
+  let board = await load();
+  assert.equal(board.caps.length, 1, 'un projet naît avec un Cap 1');
+  const cap1 = board.caps[0];
+  assert.equal(cap1.name, 'Cap 1'); assert.equal(cap1.target_date, '2027-04-12'); assert.equal(board.active_cap_id, cap1.id);
+  assert.equal(board.summary.active_cap.id, cap1.id, 'le compte à rebours porte sur le cap en cours');
+  assert.ok(board.tickets.every((t: Json) => t.cap_id === cap1.id), 'sans précision, un ticket entre dans le cap en cours');
+
+  // Backlog : un ticket sans date ne compte pas dans l'avancement.
+  const totalBefore = board.summary.total;
+  const blId = (await collab.call('POST', `/api/projects/${projectId}/tickets`, { titles: ['Idée sans date'], cap_id: null })).data.ids[0];
+  board = await load();
+  assert.equal(board.tickets.find((t: Json) => t.id === blId).cap_id, null);
+  assert.equal(board.summary.total, totalBefore, 'le backlog ne compte pas dans le cap');
+
+  // Deuxième cap après la date cible du projet : alerte, confirmation explicite, et la date cible ne bouge pas.
+  const refused = await collab.call('POST', `/api/projects/${projectId}/caps`, { name: 'Cap 2', target_date: '2027-06-30' });
+  assert.equal(refused.status, 409); assert.equal(refused.data.code, 'CAP_OVERRUN');
+  const cap2 = await collab.call('POST', `/api/projects/${projectId}/caps`, { name: 'Cap 2', target_date: '2027-06-30', confirm_overrun: true });
+  assert.equal(cap2.status, 200, 'un collaborateur peut ajouter un cap, en confirmant le dépassement');
+  assert.equal((await admin.call('POST', `/api/projects/${projectId}/caps`, { target_date: 'demain' })).status, 400);
+  board = await load();
+  assert.equal(board.project.target_date, '2027-04-12', 'la date cible est un engagement : elle ne suit pas les caps');
+  assert.equal(board.summary.end_date, '2027-06-30', 'la fin prévue est la date du dernier cap');
+  assert.equal(board.summary.overrun_days, 79);
+  assert.equal(board.caps[1].start_date, '2027-04-13', 'un cap commence au lendemain du précédent');
+  assert.equal((await admin.call('PATCH', `/api/caps/${cap2.data.id}`, { name: 'Cap 2 bis', target_date: '2027-06-30', description: '  Imports et exports EDI  ' })).status, 200, 'date inchangée : pas de nouvelle confirmation');
+  assert.equal((await load()).caps.find((x: Json) => x.id === cap2.data.id).description, 'Imports et exports EDI', 'description du cap enregistrée');
+
+  // Entrer dans un cap, puis en sortir : retour en première colonne, historique « cap ».
+  const into = await admin.call('PATCH', `/api/tickets/${blId}`, { cap_id: cap1.id, column_id: columns['En cours'] });
+  assert.equal(into.data.ticket.cap_id, cap1.id); assert.equal(into.data.ticket.column_id, columns['En cours']);
+  const out = await admin.call('PATCH', `/api/tickets/${blId}`, { cap_id: null });
+  assert.equal(out.data.ticket.cap_id, null); assert.equal(out.data.ticket.column_id, columns['À faire']);
+  const hist = (await admin.call('GET', `/api/tickets/${blId}/history`)).data.entries;
+  assert.ok(hist.some((e: Json) => e.field === 'cap' && e.old_value === 'Cap 1' && e.new_value === 'Backlog'));
+
+  // Clôture : seul le cap en cours ; les non faits passent au cap suivant ; le bilan est gardé.
+  assert.equal((await admin.call('POST', `/api/caps/${cap2.data.id}/close`, {})).status, 409, 'seul le cap en cours se clôture');
+  board = await load();
+  const mine = board.tickets.filter((t: Json) => t.cap_id === cap1.id);
+  const doneOnes = mine.filter((t: Json) => t.done_at);
+  const close = await collab.call('POST', `/api/caps/${cap1.id}/close`, { unfinished: 'next' });
+  assert.equal(close.status, 200);
+  assert.equal(close.data.moved, mine.length - doneOnes.length);
+  board = await load();
+  const closed = board.caps.find((x: Json) => x.id === cap1.id);
+  assert.ok(closed.closed_at); assert.equal(closed.left_count, mine.length - doneOnes.length); assert.equal(closed.done, doneOnes.length);
+  assert.equal(board.active_cap_id, cap2.data.id, 'le cap suivant démarre');
+
+  // Un cap clôturé ne reçoit plus de tickets, ne perd pas les siens et ne se supprime pas.
+  assert.equal((await admin.call('PATCH', `/api/tickets/${blId}`, { cap_id: cap1.id })).status, 409);
+  if (doneOnes.length) assert.equal((await admin.call('PATCH', `/api/tickets/${doneOnes[0].id}`, { cap_id: null })).status, 409);
+  assert.equal((await admin.call('DELETE', `/api/caps/${cap1.id}`)).status, 409);
+  assert.equal((await admin.call('DELETE', `/api/caps/${cap2.data.id}`)).status, 409, 'on garde au moins un cap ouvert');
+});
+
 test('Projets : limite de l\'offre d\'essai, archivage, duplication sans tickets, corbeille', async () => {
   const second = await admin.call('POST', '/api/projects', { name: 'Deuxième', target_date: '2027-06-01' });
   assert.equal(second.status, 402, 'essai = 1 projet actif');
@@ -291,7 +351,8 @@ test('Projets : limite de l\'offre d\'essai, archivage, duplication sans tickets
   const dup = await collab.call('POST', `/api/projects/${projectId}/duplicate`, { name: 'Copie' });
   assert.equal(dup.status, 200);
   const copy = (await collab.call('GET', `/api/projects/${dup.data.id}`)).data;
-  assert.equal(copy.tickets.length, 0); assert.equal(copy.columns.length, 6); assert.ok(copy.domains.length > 0);
+  assert.equal(copy.tickets.length, 0); assert.equal(copy.columns.length, 5); assert.ok(copy.domains.length > 0);
+  assert.equal(copy.caps.length, 2, 'les caps (noms et dates) font partie de la structure'); assert.ok(copy.caps.every((x: Json) => !x.closed_at));
   assert.equal((await collab.call('PATCH', `/api/projects/${dup.data.id}`, { archived: true })).status, 200, 'archiver : collaborateur autorisé');
   assert.equal((await collab.call('POST', `/api/projects/${dup.data.id}/tickets`, { title: 'x' })).status, 409, 'projet archivé en lecture seule');
   assert.equal((await admin.call('DELETE', `/api/projects/${dup.data.id}`, { confirm_name: 'mauvais nom' })).status, 400);

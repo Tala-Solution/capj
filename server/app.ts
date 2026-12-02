@@ -6,12 +6,12 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { openDb, type Param } from './db.ts';
-import { createMailer, type Mailer } from './mailer.ts';
+import { createMailer, explainSmtpError, mailerDisabledReason, type Mailer } from './mailer.ts';
 import * as D from './domain.ts';
 import { fail, HttpError, Router, readJson, readRaw, parseCookies, sendJson, serveStatic, SECURITY_HEADERS } from './http.ts';
 import { createFileStore, sniffImage } from './storage.ts';
 import type {
-  AttachmentRow, Body, ColumnRow, Ctx, DecisionRow, DomainRow, FeedbackRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
+  AttachmentRow, Body, CapRow, ColumnRow, Ctx, DecisionRow, DomainRow, FeedbackRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
   InvoiceRow, LoginAttemptRow, ResetTokenRow, Role, SessionRow, TicketRow, UserRow,
 } from './types.ts';
 
@@ -35,6 +35,7 @@ type SseClient = { res: ServerResponse; userId: number };
 interface TicketChanges {
   title?: string; domain_id?: number | null; type_id?: number | null; column_id?: number | null;
   size?: 'S' | 'M' | 'L' | null; assignee_id?: number | null; description?: string;
+  cap_id?: number | null; // null = backlog
 }
 
 const DAY = 86400000;
@@ -92,13 +93,21 @@ export function createApp(opts: AppOptions = {}) {
   // En développement, chaque e-mail est aussi gardé dans la boîte « E-mails (dév.) ».
   const mailer = opts.mailer !== undefined ? opts.mailer : createMailer();
   async function sendMail(to: string, subject: string, body: string): Promise<void> {
-    if (dev) await run('INSERT INTO mails (to_email, subject, body) VALUES (?,?,?)', to, subject, body);
+    // En développement, chaque e-mail est aussi gardé (menu « E-mails (dév.) »), avec l'état de son envoi réel.
+    const mailId = dev ? (await run('INSERT INTO mails (to_email, subject, body, status) VALUES (?,?,?,?)', to, subject, body, mailer ? 'en cours' : 'simulé')).lastInsertRowid : null;
     if (dev && !opts.quiet) console.log(`\n📧 À : ${to}\n   Objet : ${subject}\n   ${body.split('\n').join('\n   ')}\n`);
     if (mailer) {
       // Envoi en arrière-plan : la réponse à l'utilisateur n'attend pas le serveur de messagerie.
       mailer.send({ to, subject, text: body })
-        .then(() => { if (!opts.quiet) console.log(`✅ E-mail envoyé à ${to}`); })
-        .catch((e) => console.error(`❌ Échec de l'envoi à ${to} : ${e.message}`));
+        .then(async () => {
+          if (!opts.quiet) console.log(`✅ E-mail envoyé à ${to}`);
+          if (mailId) await run("UPDATE mails SET status = 'envoyé' WHERE id = ?", mailId);
+        })
+        .catch(async (e) => {
+          const why = explainSmtpError(e, mailer.port);
+          console.error(`❌ Échec de l'envoi à ${to} : ${why}`);
+          if (mailId) await run("UPDATE mails SET status = 'échec', error = ? WHERE id = ?", why, mailId).catch(() => {});
+        });
     }
   }
 
@@ -361,7 +370,7 @@ export function createApp(opts: AppOptions = {}) {
     const c = requireAdmin(await requireOrg(ctx));
     if (String(ctx.body.confirm_name || '').trim() !== c.org.name) fail(400, "Retapez exactement le nom de l'organisation pour confirmer.");
     await tx(async () => {
-      for (const t of ['tickets', 'history', 'decisions', 'domains', 'ticket_types', 'columns', 'invoices']) await run(`DELETE FROM ${t} WHERE org_id = ?`, c.org.id);
+      for (const t of ['tickets', 'history', 'decisions', 'domains', 'ticket_types', 'columns', 'caps', 'invoices']) await run(`DELETE FROM ${t} WHERE org_id = ?`, c.org.id);
       await run('DELETE FROM user_filters WHERE project_id IN (SELECT id FROM projects WHERE org_id = ?)', c.org.id);
       await run('DELETE FROM projects WHERE org_id = ?', c.org.id);
       await run('DELETE FROM invitations WHERE org_id = ?', c.org.id);
@@ -382,6 +391,7 @@ export function createApp(opts: AppOptions = {}) {
       membres: await all('SELECT u.id, u.name, u.email, m.role, m.joined_at, m.last_access FROM members m JOIN users u ON u.id = m.user_id WHERE m.org_id = ?', id),
       projets: await all('SELECT * FROM projects WHERE org_id = ?', id),
       colonnes: await all('SELECT * FROM columns WHERE org_id = ?', id),
+      caps: await all('SELECT * FROM caps WHERE org_id = ?', id),
       domaines: await all('SELECT * FROM domains WHERE org_id = ?', id),
       types: await all('SELECT * FROM ticket_types WHERE org_id = ?', id),
       tickets: await all('SELECT * FROM tickets WHERE org_id = ?', id),
@@ -547,14 +557,44 @@ export function createApp(opts: AppOptions = {}) {
   // ===================================================================
   // PROJETS
   // ===================================================================
+  // ---------- Caps ----------
+  async function projectCaps(p: ProjectRow): Promise<CapRow[]> {
+    return D.sortCaps(await all<CapRow>('SELECT * FROM caps WHERE project_id = ? AND org_id = ?', p.id, p.org_id));
+  }
+  // La date cible du projet est un engagement : elle ne bouge jamais toute seule.
+  // La fin prévue est la date du dernier cap ; si elle dépasse la date cible, on alerte (sans bloquer).
+  function endDate(p: ProjectRow, caps: CapRow[]): string { return caps.at(-1)?.target_date ?? p.target_date; }
+  const overrunDays = (p: ProjectRow, end: string) => Math.max(0, D.daysUntil(end, p.target_date));
+  async function firstColumnId(projectId: number): Promise<number> {
+    return (await one<{ id: number }>('SELECT id FROM columns WHERE project_id = ? AND folded = 0 ORDER BY position LIMIT 1', projectId))?.id ?? fail(409, "Le projet n'a aucune colonne.");
+  }
+  async function capLabel(capId: number | null): Promise<string> {
+    if (capId === null) return 'Backlog';
+    return (await one<{ name: string }>('SELECT name FROM caps WHERE id = ?', capId))?.name ?? 'Cap supprimé';
+  }
+  // Change le cap d'un ticket, avec son historique. Vers le backlog : le ticket repart de la première colonne.
+  async function moveToCap(t: TicketRow, capId: number | null, userId: number): Promise<void> {
+    if (t.cap_id === capId) return;
+    await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', t.org_id, t.id, userId, 'cap', await capLabel(t.cap_id), await capLabel(capId));
+    if (capId === null) await run('UPDATE tickets SET cap_id = NULL, column_id = ?, done_at = NULL WHERE id = ?', await firstColumnId(t.project_id), t.id);
+    else await run('UPDATE tickets SET cap_id = ? WHERE id = ?', capId, t.id);
+  }
+
   async function projectSummary(p: ProjectRow) {
     const today = D.todayIso(new Date(now()));
-    const stats = (await one<{ total: number; done: number | null }>(`SELECT COUNT(*) total, SUM(CASE WHEN c.is_done = 1 THEN 1 ELSE 0 END) done FROM tickets t JOIN columns c ON c.id = t.column_id WHERE t.project_id = ? AND t.deleted_at IS NULL AND c.in_scope = 1`, p.id)) ?? { total: 0, done: 0 };
+    // Le compte à rebours et l'avancement portent sur le cap en cours ; la date du projet est celle du dernier cap.
+    const allCaps = await projectCaps(p);
+    const cap = D.activeCap(allCaps);
+    const target = cap?.target_date ?? p.target_date;
+    const end = endDate(p, allCaps);
+    const stats = (await one<{ total: number; done: number | null }>(`SELECT COUNT(*) total, SUM(CASE WHEN c.is_done = 1 THEN 1 ELSE 0 END) done FROM tickets t JOIN columns c ON c.id = t.column_id WHERE t.project_id = ? AND t.cap_id = ? AND t.deleted_at IS NULL AND c.in_scope = 1`, p.id, cap?.id ?? -1)) ?? { total: 0, done: 0 };
     const tomorrow = D.iso(new Date(new Date(today + 'T00:00:00Z').getTime() + DAY));
     return {
       id: p.id, name: p.name, description: p.description, start_date: p.start_date, target_date: p.target_date, archived: !!p.archived,
-      days_left: D.daysUntil(p.target_date, today),
-      workdays_left: D.workdaysBetween(tomorrow, p.target_date, p).length + (D.isWorkday(today, p) && today <= p.target_date ? 1 : 0),
+      active_cap: cap ? { id: cap.id, name: cap.name, target_date: cap.target_date } : null,
+      end_date: end, overrun_days: overrunDays(p, end), // fin prévue (dernier cap) et dépassement de la date cible
+      days_left: D.daysUntil(target, today),
+      workdays_left: D.workdaysBetween(tomorrow, target, p).length + (D.isWorkday(today, p) && today <= target ? 1 : 0),
       done: stats.done || 0, total: stats.total || 0,
       pct: stats.total ? Math.round(((stats.done || 0) / stats.total) * 100) : 0,
     };
@@ -598,6 +638,7 @@ export function createApp(opts: AppOptions = {}) {
         c.org.id, name.slice(0, 120), String(b.description || '').slice(0, 500), start, b.target_date, b.workdays ? validWorkdays(b.workdays) : '1,2,3,4,5', D.DEFAULT_RULES);
       const pid = Number(r.lastInsertRowid);
       await createStructure(pid, c.org.id, tpl);
+      await run('INSERT INTO caps (org_id, project_id, name, target_date) VALUES (?,?,?,?)', c.org.id, pid, 'Cap 1', b.target_date);
       return pid;
     });
     return { id };
@@ -618,6 +659,7 @@ export function createApp(opts: AppOptions = {}) {
         domains: await all<{ name: string; decider_id: number | null }>('SELECT name, decider_id FROM domains WHERE project_id = ?', p.id),
         types: (await all<{ name: string }>('SELECT name FROM ticket_types WHERE project_id = ?', p.id)).map((t) => t.name),
       });
+      for (const cap of await projectCaps(p)) await run('INSERT INTO caps (org_id, project_id, name, description, target_date) VALUES (?,?,?,?,?)', p.org_id, pid, cap.name, cap.description, cap.target_date);
       return pid;
     });
     return { id };
@@ -632,7 +674,17 @@ export function createApp(opts: AppOptions = {}) {
     const tickets = await all<TicketRow>('SELECT * FROM tickets WHERE project_id = ? AND org_id = ? AND deleted_at IS NULL ORDER BY position', p.id, p.org_id);
     const members = await all('SELECT u.id, u.name, m.role FROM members m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? ORDER BY u.name', p.org_id);
     const colById = new Map(columns.map((col) => [col.id, col]));
-    const bd = D.burndown(p, tickets.map((t) => ({ created_at: t.created_at, done_at: t.done_at, in_scope: colById.get(t.column_id)?.in_scope })), D.todayIso(new Date(now())));
+    // Caps avec leur avancement ; la courbe porte sur le cap en cours.
+    const capRows = await projectCaps(p);
+    const active = D.activeCap(capRows);
+    const caps = capRows.map((cap) => {
+      const own = tickets.filter((t) => t.cap_id === cap.id && colById.get(t.column_id)?.in_scope);
+      return { ...cap, start_date: D.capStart(p.start_date, capRows, cap.id), total: own.length, done: own.filter((t) => colById.get(t.column_id)?.is_done).length, active: cap.id === active?.id };
+    });
+    const bd = active
+      ? D.burndown({ ...p, start_date: D.capStart(p.start_date, capRows, active.id), target_date: active.target_date },
+        tickets.filter((t) => t.cap_id === active.id).map((t) => ({ created_at: t.created_at, done_at: t.done_at, in_scope: colById.get(t.column_id)?.in_scope })), D.todayIso(new Date(now())))
+      : { points: [], total: 0, alert: false };
     // Alertes « en cours » (jamais bloquantes).
     const wipCols = new Set(columns.filter((col) => col.is_wip).map((col) => col.id));
     const perPerson: Record<number, number> = {};
@@ -642,7 +694,7 @@ export function createApp(opts: AppOptions = {}) {
     for (const r of await all<{ ticket_id: number; n: number }>('SELECT ticket_id, COUNT(*) n FROM attachments WHERE project_id = ? AND inline = 0 GROUP BY ticket_id', p.id)) attachmentCounts[r.ticket_id] = r.n;
     return {
       project: { ...p, archived: !!p.archived, exclude_holidays: !!p.exclude_holidays },
-      summary: await projectSummary(p), burndown: bd, columns, tickets, members,
+      summary: await projectSummary(p), burndown: bd, caps, active_cap_id: active?.id ?? null, columns, tickets, members,
       domains: await all('SELECT * FROM domains WHERE project_id = ? AND org_id = ? ORDER BY name', p.id, p.org_id),
       types: await all('SELECT * FROM ticket_types WHERE project_id = ? AND org_id = ? ORDER BY id', p.id, p.org_id),
       wip: { per_person: perPerson, limit: p.wip_per_person },
@@ -663,10 +715,13 @@ export function createApp(opts: AppOptions = {}) {
     const set = (col: string, v: Param) => { sets.push(`${col} = ?`); vals.push(v); };
     if (b.name !== undefined) { const n = String(b.name).trim(); if (!n) fail(400, 'Le nom est obligatoire.'); set('name', n.slice(0, 120)); }
     if (b.description !== undefined) set('description', String(b.description).slice(0, 500));
+    // Date cible = engagement du projet ; la fin prévue, elle, découle des caps.
     const start = b.start_date ?? p.start_date, target = b.target_date ?? p.target_date;
     if (b.start_date !== undefined || b.target_date !== undefined) {
       if (!validDate(start) || !validDate(target)) fail(400, 'Dates invalides.');
       if (target < start) fail(400, 'La date cible doit suivre la date de début.');
+      const first = (await projectCaps(p))[0];
+      if (first && first.target_date < start) fail(400, 'La date de début doit précéder la date du premier cap.');
       set('start_date', start); set('target_date', target);
     }
     if (b.workdays !== undefined) set('workdays', validWorkdays(b.workdays));
@@ -818,6 +873,87 @@ export function createApp(opts: AppOptions = {}) {
   });
 
   // ===================================================================
+  // CAPS (étapes datées d'un projet)
+  // ===================================================================
+  // Nom et date, rien d'autre. Un cap ne peut pas tomber avant le dernier cap clôturé.
+  // current : date actuelle du cap modifié (on ne redemande pas de confirmer une date inchangée).
+  async function validateCap(p: ProjectRow, b: Body, capId: number | null, current: string | null = null): Promise<{ name?: string; description?: string; target_date?: string }> {
+    const out: { name?: string; description?: string; target_date?: string } = {};
+    if (b.name !== undefined) out.name = String(b.name).trim().slice(0, 80) || fail(400, 'Donnez un nom au cap.');
+    if (b.description !== undefined) {
+      const d = String(b.description ?? '').trim();
+      if (d.length > 1000) fail(400, 'La description du cap ne doit pas dépasser 1 000 caractères.');
+      out.description = d;
+    }
+    if (b.target_date !== undefined) {
+      if (!validDate(b.target_date)) fail(400, 'Date cible invalide (format AAAA-MM-JJ).');
+      if (b.target_date < p.start_date) fail(400, 'La date du cap doit suivre le début du projet.');
+      const lastClosed = (await projectCaps(p)).filter((x) => x.closed_at && x.id !== capId).at(-1);
+      if (lastClosed && b.target_date <= lastClosed.target_date) fail(400, `La date doit suivre celle du dernier cap clôturé (${lastClosed.name}).`);
+      // Garde-fou « la date d'abord » : un cap après la date cible du projet demande une confirmation explicite.
+      if (b.target_date > p.target_date && b.target_date !== current && b.confirm_overrun !== true) {
+        const n = D.daysUntil(b.target_date, p.target_date);
+        fail(409, `Ce cap finit ${n} jour${n > 1 ? 's' : ''} après la date cible du projet. Confirmez pour décaler la fin prévue.`, { code: 'CAP_OVERRUN', days: n });
+      }
+      out.target_date = b.target_date;
+    }
+    return out;
+  }
+
+  router.add('POST', '/api/projects/:id/caps', async (ctx) => {
+    const c = await requireProject(ctx, ctx.params.id, { write: true });
+    const p = c.project;
+    if (ctx.body.target_date === undefined) fail(400, 'Donnez une date cible au cap.');
+    const v = await validateCap(p, ctx.body, null);
+    const name = v.name ?? `Cap ${(await projectCaps(p)).length + 1}`;
+    const r = await run('INSERT INTO caps (org_id, project_id, name, description, target_date) VALUES (?,?,?,?,?)', p.org_id, p.id, name, v.description ?? '', v.target_date!);
+    broadcast(p.id, { type: 'changed', by: c.user.id });
+    return { id: Number(r.lastInsertRowid) };
+  });
+
+  router.add('PATCH', '/api/caps/:id', async (ctx) => {
+    const c = await requireChild<CapRow>(ctx, 'caps', ctx.params.id, { write: true });
+    if (c.row.closed_at && ctx.body.target_date !== undefined && ctx.body.target_date !== c.row.target_date) fail(409, 'Cap clôturé : sa date ne change plus.');
+    const v = await validateCap(c.project, ctx.body, c.row.id, c.row.target_date);
+    if (v.name !== undefined) await run('UPDATE caps SET name = ? WHERE id = ?', v.name, c.row.id);
+    if (v.description !== undefined) await run('UPDATE caps SET description = ? WHERE id = ?', v.description, c.row.id);
+    if (v.target_date !== undefined) await run('UPDATE caps SET target_date = ? WHERE id = ?', v.target_date, c.row.id);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+
+  // Supprimer un cap : ses tickets retournent au backlog. Un cap clôturé (bilan) et le seul cap ouvert restent.
+  router.add('DELETE', '/api/caps/:id', async (ctx) => {
+    const c = await requireChild<CapRow>(ctx, 'caps', ctx.params.id, { write: true });
+    if (c.row.closed_at) fail(409, 'Un cap clôturé fait partie du bilan du projet : il ne se supprime pas.');
+    const open = (await projectCaps(c.project)).filter((x) => !x.closed_at);
+    if (open.length <= 1) fail(409, 'Gardez au moins un cap ouvert : changez plutôt sa date.');
+    await tx(async () => {
+      for (const t of await all<TicketRow>('SELECT * FROM tickets WHERE cap_id = ?', c.row.id)) await moveToCap(t, null, c.user.id);
+      await run('DELETE FROM caps WHERE id = ?', c.row.id);
+    });
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true };
+  });
+
+  // Clôturer le cap en cours : les tickets non faits vont au cap suivant ou au backlog ; le cap suivant démarre.
+  router.add('POST', '/api/caps/:id/close', async (ctx) => {
+    const c = await requireChild<CapRow>(ctx, 'caps', ctx.params.id, { write: true });
+    const caps = await projectCaps(c.project);
+    if (D.activeCap(caps)?.id !== c.row.id) fail(409, 'Seul le cap en cours peut être clôturé.');
+    const dest = ctx.body.unfinished === 'backlog' ? 'backlog' : 'next';
+    const next = caps.find((x) => !x.closed_at && x.id !== c.row.id) ?? null;
+    const unfinished = await all<TicketRow>('SELECT t.* FROM tickets t JOIN columns col ON col.id = t.column_id WHERE t.cap_id = ? AND t.deleted_at IS NULL AND col.is_done = 0', c.row.id);
+    if (dest === 'next' && !next && unfinished.length) fail(400, "Il n'y a pas de cap suivant : renvoyez les tickets au backlog ou ajoutez d'abord un cap.");
+    await tx(async () => {
+      for (const t of unfinished) await moveToCap(t, dest === 'next' ? next!.id : null, c.user.id);
+      await run('UPDATE caps SET closed_at = now(), left_count = ? WHERE id = ?', unfinished.length, c.row.id);
+    });
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { moved: unfinished.length, next_cap_id: next?.id ?? null };
+  });
+
+  // ===================================================================
   // TICKETS
   // ===================================================================
   async function validateTicketFields(project: ProjectRow, b: Body, partial: boolean): Promise<TicketChanges> {
@@ -836,6 +972,16 @@ export function createApp(opts: AppOptions = {}) {
     };
     await ref('domain_id', 'domains'); await ref('type_id', 'ticket_types'); await ref('column_id', 'columns');
     if (b.size !== undefined) { if (b.size && !['S', 'M', 'L'].includes(b.size)) fail(400, 'Taille : S, M ou L.'); out.size = b.size || null; }
+    // Cap : null ou vide = backlog. Un cap clôturé ne reçoit plus de tickets.
+    if (b.cap_id !== undefined) {
+      if (b.cap_id === null || b.cap_id === '') out.cap_id = null;
+      else {
+        const cap = await one<CapRow>('SELECT * FROM caps WHERE id = ? AND project_id = ?', Number(b.cap_id), project.id);
+        if (!cap) fail(400, 'Cap inconnu pour ce projet.');
+        if (cap.closed_at) fail(409, 'Ce cap est clôturé : choisissez un cap en cours ou à venir.');
+        out.cap_id = cap.id;
+      }
+    }
     if (b.assignee_id !== undefined) out.assignee_id = await checkMemberOfProject(project, b.assignee_id);
     if (b.description !== undefined) {
       const d = String(b.description);
@@ -876,14 +1022,16 @@ export function createApp(opts: AppOptions = {}) {
     if (titles.length > 200) fail(400, '200 tickets maximum par saisie.');
     const base = await validateTicketFields(p, { ...b, title: titles[0] }, false);
     for (const t of titles) await validateTicketFields(p, { title: t }, true);
-    const columnId = base.column_id || (await one<{ id: number }>('SELECT id FROM columns WHERE project_id = ? AND folded = 0 ORDER BY position LIMIT 1', p.id))?.id || fail(409, 'Le projet n\'a aucune colonne.');
+    // Sans précision, le ticket entre dans le cap en cours (ou le backlog s'il n'y en a pas).
+    const capId = base.cap_id !== undefined ? base.cap_id : (D.activeCap(await projectCaps(p))?.id ?? null);
+    const columnId = (capId !== null && base.column_id) || await firstColumnId(p.id);
     const col = (await one<ColumnRow>('SELECT * FROM columns WHERE id = ?', columnId)) ?? fail(404, 'Colonne introuvable.');
     const ids = await tx(async () => {
       const created = [];
       for (const title of titles) {
       const pos = (await one<{ p: number }>('SELECT COALESCE(MAX(position), 0) + 1 p FROM tickets WHERE column_id = ?', columnId))?.p ?? 1;
-      const r = await run('INSERT INTO tickets (org_id, project_id, column_id, title, domain_id, type_id, size, assignee_id, author_id, description, position, done_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-        p.org_id, p.id, columnId, title, base.domain_id ?? null, base.type_id ?? null, base.size ?? null, base.assignee_id ?? null, c.user.id, base.description ?? '', pos, col.is_done ? new Date(now()).toISOString() : null);
+      const r = await run('INSERT INTO tickets (org_id, project_id, column_id, cap_id, title, domain_id, type_id, size, assignee_id, author_id, description, position, done_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        p.org_id, p.id, columnId, capId, title, base.domain_id ?? null, base.type_id ?? null, base.size ?? null, base.assignee_id ?? null, c.user.id, base.description ?? '', pos, col.is_done ? new Date(now()).toISOString() : null);
       const id = Number(r.lastInsertRowid);
       await run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)', p.org_id, id, c.user.id, 'création', null, title);
       created.push(id);
@@ -895,7 +1043,7 @@ export function createApp(opts: AppOptions = {}) {
     return { ids, warnings: base.assignee_id ? await wipWarnings(p, base.assignee_id, columnId) : [] };
   });
 
-  const FIELD_LABELS: Record<keyof TicketChanges, string> = { title: 'titre', domain_id: 'domaine', type_id: 'type', size: 'taille', assignee_id: 'responsable', description: 'description', column_id: 'colonne' };
+  const FIELD_LABELS: Record<Exclude<keyof TicketChanges, 'cap_id'>, string> = { title: 'titre', domain_id: 'domaine', type_id: 'type', size: 'taille', assignee_id: 'responsable', description: 'description', column_id: 'colonne' };
   async function displayValue(field: string, v: unknown): Promise<string | null> {
     if (v === null || v === undefined || v === '') return null;
     const lookup = { domain_id: 'domains', type_id: 'ticket_types', column_id: 'columns', assignee_id: 'users' }[field];
@@ -907,10 +1055,18 @@ export function createApp(opts: AppOptions = {}) {
     const c = await requireChild<TicketRow>(ctx, 'tickets', ctx.params.id, { write: true });
     const t = c.row; const p = c.project;
     if (t.deleted_at) fail(404, 'Ticket supprimé.');
-    const changes = await validateTicketFields(p, ctx.body, true);
-    const targetCol = changes.column_id ?? t.column_id;
+    const { cap_id: newCap, ...changes } = await validateTicketFields(p, ctx.body, true);
+    const capChanged = newCap !== undefined && newCap !== t.cap_id;
+    if (capChanged && t.cap_id !== null && (await one<CapRow>('SELECT closed_at FROM caps WHERE id = ?', t.cap_id))?.closed_at) {
+      fail(409, 'Ce ticket fait partie du bilan d\'un cap clôturé : il ne change plus de cap.');
+    }
+    const targetCap = capChanged ? newCap : t.cap_id;
+    // Dans le backlog, un ticket est toujours dans la première colonne.
+    if (capChanged && newCap === null) delete changes.column_id;
     await tx(async () => {
-      for (const field of Object.keys(changes) as (keyof TicketChanges)[]) {
+      if (capChanged) { await moveToCap(t, newCap, c.user.id); if (newCap === null) t.column_id = await firstColumnId(p.id); }
+      const targetCol = changes.column_id ?? t.column_id;
+      for (const field of Object.keys(changes) as (keyof typeof changes)[]) {
         const value = changes[field];
         if (value === t[field]) continue;
         // La description (HTML, parfois longue) n'est pas recopiée dans l'historique : on note seulement qu'elle a changé.
@@ -924,8 +1080,9 @@ export function createApp(opts: AppOptions = {}) {
         await run('UPDATE tickets SET done_at = ? WHERE id = ?', isDone ? new Date(now()).toISOString() : null, t.id);
       }
       // Position : index dans la colonne cible, puis renumérotation.
-      if (ctx.body.index !== undefined || changes.column_id !== undefined) {
-        const others = (await all('SELECT id FROM tickets WHERE column_id = ? AND id != ? AND deleted_at IS NULL ORDER BY position', targetCol, t.id)).map((r) => r.id);
+      // L'ordre se compte parmi les tickets du même cap (ou du backlog) dans la même colonne.
+      if (ctx.body.index !== undefined || changes.column_id !== undefined || capChanged) {
+        const others = (await all('SELECT id FROM tickets WHERE column_id = ? AND cap_id IS NOT DISTINCT FROM ? AND id != ? AND deleted_at IS NULL ORDER BY position', targetCol, targetCap, t.id)).map((r) => r.id);
         const idx = Math.max(0, Math.min(others.length, ctx.body.index === undefined ? others.length : Number(ctx.body.index)));
         others.splice(idx, 0, t.id);
         for (const [i, id] of others.entries()) await run('UPDATE tickets SET position = ? WHERE id = ?', i + 1, id);
@@ -1103,7 +1260,7 @@ export function createApp(opts: AppOptions = {}) {
     let sent = 0;
     for (const u of users) {
       const rows = await all(`SELECT t.title, p.name AS project, c.name AS col FROM tickets t JOIN projects p ON p.id = t.project_id JOIN columns c ON c.id = t.column_id JOIN members m ON m.org_id = t.org_id AND m.user_id = ?
-        WHERE t.assignee_id = ? AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND p.archived = 0 AND c.is_done = 0 AND c.in_scope = 1 ORDER BY p.name`, u.id, u.id);
+        WHERE t.assignee_id = ? AND t.deleted_at IS NULL AND p.deleted_at IS NULL AND p.archived = 0 AND c.is_done = 0 AND c.in_scope = 1 AND t.cap_id IS NOT NULL ORDER BY p.name`, u.id, u.id);
       if (!rows.length) continue;
       await sendMail(u.email, 'Votre résumé du jour', `Bonjour ${u.name},\n\nVos tickets ouverts :\n${rows.map((r) => `- [${r.project}] ${r.title} (${r.col})`).join('\n')}\n\nBonne journée !`);
       sent++;
@@ -1185,6 +1342,17 @@ export function createApp(opts: AppOptions = {}) {
     router.add('GET', '/api/dev/mails', async () => ({ mails: await all('SELECT * FROM mails ORDER BY id DESC LIMIT 50') }));
     router.add('POST', '/api/dev/expire-trial', async (ctx) => { const c = await requireOrg(ctx); await run('UPDATE orgs SET trial_ends_at = ? WHERE id = ?', now() - 1000, c.org.id); return { ok: true }; });
     router.add('POST', '/api/dev/daily-digest', async () => ({ sent: await dailyDigest() }));
+    // Diagnostic de l'envoi réel : connexion au serveur SMTP, puis envoi d'un e-mail de test, en attendant le résultat.
+    router.add('POST', '/api/dev/smtp-test', async (ctx) => {
+      const user = requireUser(ctx);
+      const to = String(ctx.body.to || user.email).trim();
+      if (!mailer) return { ok: false, step: 'configuration', error: mailerDisabledReason() ?? 'Envoi réel non configuré.' };
+      try { await mailer.verify(); } catch (e) { return { ok: false, step: 'connexion', error: explainSmtpError(e, mailer.port) }; }
+      try {
+        await mailer.send({ to, subject: 'CapJ : e-mail de test', text: `Bonjour,\n\nCet e-mail confirme que CapJ peut envoyer des messages depuis ${mailer.from}.\n\nSi vous le trouvez dans les indésirables, il faudra configurer SPF et DKIM sur le domaine d'envoi.` });
+      } catch (e) { return { ok: false, step: 'envoi', error: explainSmtpError(e, mailer.port) }; }
+      return { ok: true, from: mailer.from, to };
+    });
   }
 
   // ===================================================================

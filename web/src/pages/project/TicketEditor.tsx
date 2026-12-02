@@ -7,6 +7,8 @@ import { Button, Form, Modal, useToast, val } from '../../ui';
 import { fmtDateTime } from '../../util';
 import { Attachments, type AttachmentsHandle } from './Attachments';
 import { RichEditor, type RichEditorHandle } from './RichText';
+import { canDeleteTicket, deleteTicket } from './TicketPreview';
+import { capLabel, openCaps } from './Caps';
 
 interface Props {
   ticket: Ticket; board: Board; can: { write: boolean; admin: boolean };
@@ -21,9 +23,10 @@ export function TicketEditor({ ticket: t, board, can, reload, onClose, onDeleted
   const files = useRef<AttachmentsHandle>(null);
   const form = useRef<HTMLDivElement>(null);
   const saved = useRef(false);
-  const canDelete = can.admin || t.author_id === board.me;
+  const canDelete = canDeleteTicket(t, board, can);
   const author = board.members.find((m) => m.id === t.author_id)?.name ?? 'un ancien membre';
   const num = (v: string) => (v === '' ? null : Number(v));
+  const closedCap = board.caps.find((c) => c.id === t.cap_id && c.closed_at) ?? null;
 
   // Fermeture sans enregistrer : on prévient si la description ou le titre ont changé.
   const beforeClose = () => {
@@ -41,11 +44,9 @@ export function TicketEditor({ ticket: t, board, can, reload, onClose, onDeleted
   const remove = async () => {
     if (!confirm(`Supprimer le ticket « ${t.title} » ?`)) return;
     try {
-      await api('DELETE', `/api/tickets/${t.id}`);
       saved.current = true;
+      await deleteTicket(t, reload, toast);
       onDeleted();
-      await reload();
-      toast('Ticket supprimé.', { action: { label: 'Annuler', run: async () => { await api('POST', `/api/tickets/${t.id}/restore`); await reload(); } } });
     } catch (e) { showError(e); }
   };
 
@@ -65,7 +66,10 @@ export function TicketEditor({ ticket: t, board, can, reload, onClose, onDeleted
       heading={<span className="surtitre">Modifier · Ticket #{t.id}</span>}>
       <div ref={form}>
         <Form onSubmit={async (f) => {
+          // Le cap n'est envoyé que s'il change (un ticket d'un cap clôturé garde son cap).
+          const capValue = num(val(f, 'cap_id'));
           const r = await api<{ warnings: string[] }>('PATCH', `/api/tickets/${t.id}`, {
+            ...(capValue !== t.cap_id ? { cap_id: capValue } : {}),
             title: val(f, 'title'), column_id: Number(val(f, 'column_id')), assignee_id: num(val(f, 'assignee_id')),
             domain_id: num(val(f, 'domain_id')), type_id: num(val(f, 'type_id')), size: val(f, 'size') || null,
             description: editor.current?.getHTML() ?? t.description,
@@ -93,6 +97,9 @@ export function TicketEditor({ ticket: t, board, can, reload, onClose, onDeleted
               </section>
             </div>
             <div className="droite">
+              {closedCap ? (
+                <div><label htmlFor="edit-cap_id">Cap</label><select id="edit-cap_id" name="cap_id" defaultValue={closedCap.id} disabled><option value={closedCap.id}>{capLabel(closedCap)} (clôturé)</option></select></div>
+              ) : prop('cap_id', 'Cap', t.cap_id, openCaps(board).map((c): [number, string] => [c.id, capLabel(c)]), 'Backlog (sans date)')}
               {prop('column_id', 'Colonne', t.column_id, board.columns.map((c): [number, string] => [c.id, c.name]), '')}
               {prop('assignee_id', 'Responsable', t.assignee_id, board.members.map((m): [number, string] => [m.id, m.name]), 'Non assigné')}
               {prop('domain_id', 'Domaine', t.domain_id, board.domains.map((d): [number, string] => [d.id, d.name]), '—')}

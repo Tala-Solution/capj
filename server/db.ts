@@ -29,8 +29,27 @@ const MIGRATIONS: [name: string, sql: string][] = [
         ALTER TABLE tickets RENAME COLUMN notes TO description;
         UPDATE tickets SET description = '<p>' || replace(replace(replace(replace(description, '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), E'\\n', '<br>') || '</p>'
           WHERE description <> '';
-      END IF;
+        END IF;
     END $$;`],
+  // Caps et backlog : chaque projet existant reçoit un « Cap 1 » à sa date cible, avec tous ses tickets.
+  // La colonne « Plus tard » est remplacée par le backlog : ses tickets passent sans cap, dans la première colonne.
+  ['2026-12-02-caps-et-backlog', `
+    INSERT INTO caps (org_id, project_id, name, target_date)
+      SELECT p.org_id, p.id, 'Cap 1', p.target_date FROM projects p
+      WHERE NOT EXISTS (SELECT 1 FROM caps c WHERE c.project_id = p.id);
+    UPDATE tickets t SET cap_id = (SELECT MIN(c.id) FROM caps c WHERE c.project_id = t.project_id) WHERE t.cap_id IS NULL;
+    UPDATE tickets t SET cap_id = NULL, done_at = NULL,
+      column_id = (SELECT c2.id FROM columns c2 WHERE c2.project_id = t.project_id AND c2.folded = 0 ORDER BY c2.position LIMIT 1)
+      WHERE t.column_id IN (SELECT id FROM columns WHERE name = 'Plus tard' AND in_scope = 0)
+        AND EXISTS (SELECT 1 FROM columns c3 WHERE c3.project_id = t.project_id AND c3.folded = 0);
+    DELETE FROM columns c WHERE c.name = 'Plus tard' AND c.in_scope = 0
+      AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.column_id = c.id);`],
+  // Correctif : la date cible d'un projet ne suit plus le dernier cap. On lui rend sa date d'origine,
+  // qui est celle de son premier cap créé (le « Cap 1 » posé à la création ou par la migration précédente).
+  ['2026-12-02-date-cible-engagement', `
+    UPDATE projects p SET target_date = c.target_date
+      FROM (SELECT DISTINCT ON (project_id) project_id, target_date FROM caps ORDER BY project_id, id) c
+      WHERE c.project_id = p.id;`],
 ];
 
 export type Param = string | number | boolean | null | undefined | Buffer;

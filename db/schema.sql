@@ -221,3 +221,22 @@ CREATE TABLE IF NOT EXISTS attachment_data (
   attachment_id INTEGER PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
   data BYTEA NOT NULL
 );
+
+-- Caps : les étapes datées d'un projet. Le cap « en cours » est le premier non clôturé (ordre des dates).
+-- Un ticket sans cap (cap_id NULL) est dans le backlog : il n'a pas de date.
+CREATE TABLE IF NOT EXISTS caps (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  target_date DATE NOT NULL,
+  closed_at TIMESTAMPTZ,                         -- date de clôture ; NULL = en cours ou à venir
+  left_count INTEGER,                            -- bilan : tickets non faits au moment de la clôture
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_caps_project ON caps(project_id, org_id);
+ALTER TABLE tickets ADD COLUMN IF NOT EXISTS cap_id INTEGER;   -- NULL = backlog
+-- Suivi de l'envoi réel de chaque e-mail (développement) : simulé, en cours, envoyé ou échec, avec la raison.
+ALTER TABLE mails ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'simulé';
+ALTER TABLE mails ADD COLUMN IF NOT EXISTS error TEXT;
+ALTER TABLE caps ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';  -- ce que le cap doit livrer (facultatif)

@@ -7,7 +7,8 @@ import { Avatar, Button, useToast } from './ui';
 
 export type Section = 'projets' | 'equipe' | 'abonnement' | 'corbeille' | 'mails' | 'retours' | 'profil' | '';
 
-export function Layout({ active = '', children }: { active?: Section; children: ReactNode }) {
+// wide : la page occupe toute la largeur de l'écran (page projet), sans la largeur maximale habituelle.
+export function Layout({ active = '', wide = false, children }: { active?: Section; wide?: boolean; children: ReactNode }) {
   const { me, org, orgs, dev } = useSession();
   const { toast } = useToast();
   const isAdmin = org?.role === 'admin';
@@ -68,7 +69,7 @@ export function Layout({ active = '', children }: { active?: Section; children: 
         </Link>
         <Button ghost small onClick={async () => { await api('POST', '/api/auth/logout'); navigate('/connexion'); }}>Déconnexion</Button>
       </header>
-      <main id="main">
+      <main id="main" className={wide ? 'wide' : undefined}>
         {banners.length > 0 && <div className="stack" style={{ marginBottom: 14 }}>{banners}</div>}
         {children}
       </main>
