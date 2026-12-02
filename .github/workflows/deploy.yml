@@ -3,11 +3,9 @@
 # - À chaque push sur main (et sur une pull request) : vérification des types, tests, compilation.
 # - Push sur la branche « production » (ou bouton « Run workflow ») : en plus, image Docker publiée
 #   sur GitHub (ghcr.io) puis déploiement sur le VPS par SSH, avec contrôle de santé.
-# Secrets GitHub à créer (Settings › Secrets and variables › Actions) :
-#   GHCR_TOKEN : jeton personnel du compte « sofianekali » (droits write:packages et read:packages).
-#                L'image est publiée sous ghcr.io/sofianekali/capj, hors du compte du dépôt (Tala-Solution) :
-#                le jeton automatique de GitHub Actions n'y a pas accès.
-#   VPS_HOST, VPS_USERNAME, VPS_SSH_KEY, et si besoin VPS_SSH_PASSPHRASE, VPS_SSH_PORT, VPS_PASSWORD (comme IzyInbox).
+# L'image est publiée sous l'organisation du dépôt : ghcr.io/tala-solution/capj (jeton automatique de GitHub Actions).
+# Secrets GitHub à créer (Settings › Secrets and variables › Actions), comme pour IzyInbox :
+#   VPS_HOST, VPS_USERNAME, VPS_SSH_KEY, et si besoin VPS_SSH_PASSPHRASE, VPS_SSH_PORT, VPS_PASSWORD.
 # =============================================================================
 name: Tests et déploiement
 
@@ -19,8 +17,7 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE: ghcr.io/sofianekali/capj   # image publiée sous le compte sofianekali
-  GHCR_USER: sofianekali
+  IMAGE: ghcr.io/tala-solution/capj   # image publiée sous l'organisation Tala-Solution (en minuscules pour Docker)
 
 jobs:
   tests:
@@ -56,15 +53,16 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
-      - name: Connexion à ghcr.io (compte sofianekali)
+      - name: Connexion à ghcr.io (organisation Tala-Solution)
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ env.GHCR_USER }}
-          password: ${{ secrets.GHCR_TOKEN }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -83,6 +81,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      packages: read   # le VPS télécharge l'image privée avec le jeton (temporaire) de ce déploiement
     steps:
       - uses: actions/checkout@v4
       - name: Copier les fichiers de déploiement dans ~/capj
@@ -116,8 +115,8 @@ jobs:
               exit 1
             fi
             IMAGE="${{ env.IMAGE }}:${{ github.sha }}"
-            # Le VPS télécharge l'image privée avec le jeton de sofianekali, puis se déconnecte.
-            echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u "${{ env.GHCR_USER }}" --password-stdin
+            # Jeton valable le temps du déploiement seulement ; la session Docker est fermée ensuite.
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
             echo "📥 Image : $IMAGE"
             DOCKER_IMAGE="$IMAGE" docker compose pull
             DOCKER_IMAGE="$IMAGE" docker compose up -d --remove-orphans

@@ -2,7 +2,7 @@
 
 CapJ tourne sur le même VPS qu'IzyInbox, avec la même organisation :
 
-- une **image Docker** construite par GitHub Actions et publiée sur `ghcr.io/sofianekali/capj` ;
+- une **image Docker** construite par GitHub Actions et publiée sur `ghcr.io/tala-solution/capj` ;
 - **Traefik**, déjà installé sur le VPS, publie `https://capj.fr` avec un certificat Let's Encrypt ;
 - la base **PostgreSQL** du VPS (projet Docker `postgresql-iuel`) accueille une base `capj` séparée, avec son propre utilisateur ;
 - les secrets (mot de passe de la base, de la boîte mail) restent dans `~/capj/.env` sur le VPS, jamais dans Git ni dans GitHub.
@@ -17,20 +17,17 @@ Pendant la bêta, `PAIEMENT=beta` : CapJ est gratuit, sans paiement simulé, san
 Faire pointer le domaine vers le VPS : chez le registraire de `capj.fr`, un enregistrement **A** `capj.fr` → adresse IP du VPS (la même qu'IzyInbox). Attendre que `ping capj.fr` réponde avec cette adresse : Let's Encrypt en a besoin pour créer le certificat.
 
 ### 2. Secrets GitHub
-Dans `Tala-Solution/capj` › Settings › Secrets and variables › Actions, créer les mêmes secrets que pour IzyInbox :
+Dans `Tala-Solution/capj` › Settings › Secrets and variables › Actions, créer les mêmes secrets que pour IzyInbox (ils sont propres à chaque dépôt) :
 
 | Secret | Contenu |
 |---|---|
-| `GHCR_TOKEN` | jeton personnel du compte **sofianekali** (voir ci-dessous) |
 | `VPS_HOST` | adresse IP du VPS |
 | `VPS_USERNAME` | utilisateur SSH |
 | `VPS_SSH_KEY` | clé SSH privée (ou `VPS_PASSWORD` si connexion par mot de passe) |
 | `VPS_SSH_PASSPHRASE` | facultatif |
 | `VPS_SSH_PORT` | facultatif (22 par défaut) |
 
-**Jeton `GHCR_TOKEN`.** L'image est publiée sous `ghcr.io/sofianekali/capj`, alors que le code est dans `Tala-Solution/capj` : le jeton automatique de GitHub Actions ne peut pas écrire chez `sofianekali`. Connecté en **sofianekali** sur GitHub : Settings › Developer settings › Personal access tokens › **Tokens (classic)** › Generate new token, cocher `write:packages` (qui inclut `read:packages`), choisir une date d'expiration et noter le rappel pour le renouveler. Coller le jeton dans le secret `GHCR_TOKEN` du dépôt `Tala-Solution/capj`.
-
-Le même jeton sert au VPS pour télécharger l'image (le paquet reste privé) : il n'est pas enregistré sur le VPS, la session Docker est fermée après chaque déploiement.
+L'image est publiée sous l'organisation **Tala-Solution** avec le jeton automatique de GitHub Actions : aucun jeton personnel à créer. Après le premier déploiement, le paquet `capj` apparaît dans Tala-Solution › Packages ; il reste privé.
 
 ### 3. Sur le VPS : base de données et fichier `.env`
 Lancer un premier déploiement (étape suivante) : il copie les fichiers dans `~/capj` puis s'arrête, car `.env` n'existe pas encore. Ensuite, en SSH sur le VPS :
@@ -97,9 +94,9 @@ docker compose restart            # redémarrer
 Chaque image est publiée avec le numéro du commit. Pour remettre une version précédente :
 ```bash
 cd ~/capj
-DOCKER_IMAGE=ghcr.io/sofianekali/capj:NUMERO_DU_COMMIT docker compose up -d
+DOCKER_IMAGE=ghcr.io/tala-solution/capj:NUMERO_DU_COMMIT docker compose up -d
 ```
-Si Docker demande une connexion : `docker login ghcr.io -u sofianekali` (mot de passe = le jeton `GHCR_TOKEN`), puis `docker logout ghcr.io` après.
+Si Docker demande une connexion : `docker login ghcr.io` avec votre compte GitHub et un jeton personnel ayant le droit `read:packages` sur Tala-Solution, puis `docker logout ghcr.io` après.
 (L'image en service est notée dans `~/capj/.image-deployee`, la précédente dans `~/capj/.image-precedente` : `DOCKER_IMAGE=$(cat .image-precedente) docker compose up -d`.) Si une migration de base a été faite entre-temps, restaurer aussi la sauvegarde.
 
 ## Restaurer une sauvegarde

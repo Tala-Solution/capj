@@ -6,7 +6,7 @@
 # =============================================================================
 services:
   capj:
-    image: ${DOCKER_IMAGE:-ghcr.io/sofianekali/capj:latest}
+    image: ${DOCKER_IMAGE:-ghcr.io/tala-solution/capj:latest}
     container_name: capj
     restart: unless-stopped
     env_file: .env
