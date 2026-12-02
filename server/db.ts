@@ -50,6 +50,15 @@ const MIGRATIONS: [name: string, sql: string][] = [
     UPDATE projects p SET target_date = c.target_date
       FROM (SELECT DISTINCT ON (project_id) project_id, target_date FROM caps ORDER BY project_id, id) c
       WHERE c.project_id = p.id;`],
+  // Suppression de la colonne « Parking » : ses tickets passent au backlog (sans cap, première colonne),
+  // puis la colonne est supprimée. Une colonne « Parking » renommée ou remise dans le périmètre est conservée.
+  ['2026-12-02-suppression-parking', `
+    UPDATE tickets t SET cap_id = NULL, done_at = NULL,
+      column_id = (SELECT c2.id FROM columns c2 WHERE c2.project_id = t.project_id AND c2.folded = 0 ORDER BY c2.position LIMIT 1)
+      WHERE t.column_id IN (SELECT id FROM columns WHERE name = 'Parking' AND in_scope = 0)
+        AND EXISTS (SELECT 1 FROM columns c3 WHERE c3.project_id = t.project_id AND c3.folded = 0);
+    DELETE FROM columns c WHERE c.name = 'Parking' AND c.in_scope = 0
+      AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.column_id = c.id);`],
 ];
 
 export type Param = string | number | boolean | null | undefined | Buffer;

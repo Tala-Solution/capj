@@ -22,7 +22,7 @@ export function planPrice(plan: PlanKey, cycle: Cycle): number {
 // ---------- Règles du jeu par défaut ----------
 export const DEFAULT_RULES = `Filtre de périmètre
 - Un ticket entre dans un cap s'il est indispensable à sa date cible. Sinon, il reste dans le backlog.
-- Une idée qu'on ne sait pas encore classer va au « Parking ».
+- Une idée qu'on ne sait pas encore classer reste dans le backlog.
 
 Flux
 - Pas plus de 2 tickets « En cours » par personne : on finit avant de commencer.
@@ -44,7 +44,7 @@ const BASE_COLUMNS: TemplateColumn[] = [
   { name: 'En cours',  in_scope: 1, is_wip: 1 },
   { name: 'À tester',  in_scope: 1, is_wip: 1 },
   { name: 'Fait',      in_scope: 1, is_done: 1 },
-  { name: 'Parking',   in_scope: 0, folded: 1 }, // tickets bloqués ; « Plus tard » est remplacé par le backlog
+  // Plus de colonnes « Plus tard » ni « Parking » : ce qui n'est pas dans un cap reste dans le backlog.
 ];
 export const TEMPLATES: Record<string, Template> = {
   vierge: { label: 'Vierge', columns: BASE_COLUMNS, domains: [], types: ['Tâche', 'Problème', 'Amélioration'] },
@@ -55,13 +55,13 @@ export const TEMPLATES: Record<string, Template> = {
   },
   lancement: {
     label: 'Lancement de produit',
-    columns: [{ name: 'À faire', in_scope: 1 }, { name: 'En cours', in_scope: 1, is_wip: 1 }, { name: 'À valider', in_scope: 1, is_wip: 1 }, { name: 'Fait', in_scope: 1, is_done: 1 }, { name: 'Parking', in_scope: 0, folded: 1 }],
+    columns: [{ name: 'À faire', in_scope: 1 }, { name: 'En cours', in_scope: 1, is_wip: 1 }, { name: 'À valider', in_scope: 1, is_wip: 1 }, { name: 'Fait', in_scope: 1, is_done: 1 }],
     domains: ['Produit', 'Marketing', 'Ventes', 'Support', 'Juridique'],
     types: ['Tâche', 'Livrable', 'Risque'],
   },
   evenement: {
     label: 'Événement',
-    columns: [{ name: 'À faire', in_scope: 1 }, { name: 'En cours', in_scope: 1, is_wip: 1 }, { name: 'À confirmer', in_scope: 1, is_wip: 1 }, { name: 'Fait', in_scope: 1, is_done: 1 }, { name: 'Parking', in_scope: 0, folded: 1 }],
+    columns: [{ name: 'À faire', in_scope: 1 }, { name: 'En cours', in_scope: 1, is_wip: 1 }, { name: 'À confirmer', in_scope: 1, is_wip: 1 }, { name: 'Fait', in_scope: 1, is_done: 1 }],
     domains: ['Lieu', 'Logistique', 'Programme', 'Communication', 'Budget'],
     types: ['Tâche', 'Réservation', 'Prestataire'],
   },

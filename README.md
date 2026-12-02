@@ -43,7 +43,7 @@ Paiement de démonstration : carte `4242 4242 4242 4242` (acceptée), `4000 0000
 | Inscription, connexion, mot de passe oublié (lien 1 h, usage unique), vérification de l'e-mail | ✅ |
 | Organisations, plusieurs projets, changement d'organisation | ✅ |
 | Rôles admin / collaborateur, invitations par e-mail (7 jours, renvoi, annulation) | ✅ |
-| Kanban : glisser-déposer, bouton « étape suivante », clavier, colonne Parking repliée, défilement par colonne | ✅ |
+| Kanban : glisser-déposer, bouton « étape suivante », clavier, défilement par colonne (plus de colonnes Plus tard ni Parking : backlog) | ✅ |
 | Caps (étapes datées), backlog sans date, clôture et bilan de cap, alerte si un cap dépasse la date cible | ✅ |
 | Limite « en cours » par personne et par colonne : alerte, jamais de blocage | ✅ |
 | Tickets : titre (160 car.), domaine, type, taille, responsable, description riche ; création au bas des colonnes ou par « + Nouveau ticket » (touche N) | ✅ |

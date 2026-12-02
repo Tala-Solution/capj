@@ -79,7 +79,7 @@ test('P1 – premier projet : inscription, organisation, projet, saisie rapide, 
   projectId = p.data.id;
   const board = await c.call('GET', `/api/projects/${projectId}`);
   assert.equal(board.data.tickets.length, 0, 'un modèle ne crée aucun ticket');
-  assert.deepEqual(board.data.columns.map((x: Json) => x.name), ['À faire', 'En cours', 'À tester', 'Fait', 'Parking'], '« Plus tard » est remplacé par le backlog');
+  assert.deepEqual(board.data.columns.map((x: Json) => x.name), ['À faire', 'En cours', 'À tester', 'Fait'], '« Plus tard » et « Parking » sont remplacés par le backlog');
   columns = Object.fromEntries(board.data.columns.map((x: Json) => [x.name, x.id]));
   const titles = Array.from({ length: 10 }, (_, i) => `Ticket ${i + 1}`);
   const q = await c.call('POST', `/api/projects/${projectId}/tickets`, { titles });
@@ -351,7 +351,7 @@ test('Projets : limite de l\'offre d\'essai, archivage, duplication sans tickets
   const dup = await collab.call('POST', `/api/projects/${projectId}/duplicate`, { name: 'Copie' });
   assert.equal(dup.status, 200);
   const copy = (await collab.call('GET', `/api/projects/${dup.data.id}`)).data;
-  assert.equal(copy.tickets.length, 0); assert.equal(copy.columns.length, 5); assert.ok(copy.domains.length > 0);
+  assert.equal(copy.tickets.length, 0); assert.equal(copy.columns.length, 4); assert.ok(copy.domains.length > 0);
   assert.equal(copy.caps.length, 2, 'les caps (noms et dates) font partie de la structure'); assert.ok(copy.caps.every((x: Json) => !x.closed_at));
   assert.equal((await collab.call('PATCH', `/api/projects/${dup.data.id}`, { archived: true })).status, 200, 'archiver : collaborateur autorisé');
   assert.equal((await collab.call('POST', `/api/projects/${dup.data.id}/tickets`, { title: 'x' })).status, 409, 'projet archivé en lecture seule');
