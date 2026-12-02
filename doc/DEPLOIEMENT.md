@@ -17,7 +17,7 @@ Pendant la bêta, `PAIEMENT=beta` : CapJ est gratuit, sans paiement simulé, san
 En attendant `capj.fr`, CapJ est publié sur **`capj.srv1646635.hstgr.cloud`**, un sous-domaine du VPS déjà dirigé vers lui (comme EasyFret). Pour passer à `capj.fr` plus tard : enregistrement **A** `capj.fr` → `187.77.171.192`, variable GitHub `CAPJ_DOMAIN=capj.fr`, puis modifier `CAPJ_DOMAIN` et `APP_URL` dans `~/capj/.env` sur le VPS.
 
 ### 2. Secrets GitHub
-Dans `Tala-Solution/capj` › Settings › Secrets and variables › Actions › **Secrets** :
+Dans `Tala-Solution/capj` › Settings › **Environments › prod** › Environment secrets (le déploiement utilise l'environnement `prod`) :
 
 | Secret | Contenu |
 |---|---|
@@ -26,7 +26,7 @@ Dans `Tala-Solution/capj` › Settings › Secrets and variables › Actions ›
 | `VPS_SSH_KEY` | la clé privée de déploiement (fichier `.cles/capj_deploy` du dossier local, lignes `BEGIN` et `END` comprises) ; sa clé publique est déjà installée sur le VPS |
 | `SMTP_PASS` | mot de passe de la boîte mail d'envoi (`contact@tala-solution.com`) |
 
-Onglet **Variables** (facultatif) : `CAPJ_DOMAIN` si le domaine n'est plus `capj.srv1646635.hstgr.cloud`.
+Variable d'environnement facultative : `CAPJ_DOMAIN` si le domaine n'est plus `capj.srv1646635.hstgr.cloud`.
 
 L'image est publiée sous l'organisation **Tala-Solution** avec le jeton automatique de GitHub Actions : aucun jeton personnel à créer. Le paquet `capj` reste privé.
 

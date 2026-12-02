@@ -4,7 +4,7 @@
 # - Push sur la branche « production » (ou bouton « Run workflow ») : en plus, image Docker publiée
 #   sur GitHub (ghcr.io) puis déploiement sur le VPS par SSH, avec contrôle de santé.
 # L'image est publiée sous l'organisation du dépôt : ghcr.io/tala-solution/capj (jeton automatique de GitHub Actions).
-# Secrets GitHub (Settings › Secrets and variables › Actions › Secrets) :
+# Secrets de l'environnement GitHub « prod » (Settings › Environments › prod) :
 #   VPS_HOST (187.77.171.192), VPS_USERNAME (root), VPS_SSH_KEY (clé privée de déploiement),
 #   SMTP_PASS (mot de passe de la boîte mail d'envoi) ; si besoin VPS_SSH_PORT.
 # Variable GitHub facultative (onglet Variables) : CAPJ_DOMAIN (par défaut capj.srv1646635.hstgr.cloud).
@@ -93,6 +93,8 @@ jobs:
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
+          # Clé SSH de déploiement (recommandé) ; le mot de passe ne sert que si la clé est absente.
+          key: ${{ secrets.VPS_SSH_KEY }}
           password: ${{ secrets.VPS_PASSWORD }}
           port: ${{ secrets.VPS_SSH_PORT || 22 }}
           source: "docker-compose.yml,.env.production.example,deploy/init-db.sh,deploy/backup.sh"
@@ -106,6 +108,8 @@ jobs:
           envs: SMTP_PASS,CAPJ_DOMAIN
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
+          # Clé SSH de déploiement (recommandé) ; le mot de passe ne sert que si la clé est absente.
+          key: ${{ secrets.VPS_SSH_KEY }}
           password: ${{ secrets.VPS_PASSWORD }}
           port: ${{ secrets.VPS_SSH_PORT || 22 }}
           command_timeout: 15m
