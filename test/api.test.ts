@@ -491,4 +491,8 @@ test('Commentaires : ajout, lecture, modification par l\'auteur, suppression (au
   }
   assert.equal((await admin.call('DELETE', `/api/comments/${c1.data.id}`)).status, 200, "l'admin supprime");
   assert.equal((await admin.call('GET', `/api/tickets/${t.id}/comments`)).data.comments.length, 1);
+  // Ajout et suppression notés dans l'historique du ticket, avec un extrait.
+  const hist = (await admin.call('GET', `/api/tickets/${t.id}/history`)).data.entries;
+  assert.ok(hist.some((e: Json) => e.field === 'commentaire' && e.new_value === 'Je prends ce ticket. Retour demain.' && e.user_name === 'Souad'), 'ajout dans l\'historique');
+  assert.ok(hist.some((e: Json) => e.field === 'commentaire supprimé' && e.old_value === 'Je prends ce ticket.' && e.user_name === 'Zahir'), 'suppression dans l\'historique');
 });

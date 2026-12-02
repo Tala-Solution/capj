@@ -15,6 +15,8 @@ export function describeHistory(e: HistoryEntry): string {
   if (e.field === 'suppression') return 'a supprimé le ticket';
   if (e.field === 'restauration') return 'a restauré le ticket';
   if (e.field === 'description' || e.field === 'notes') return 'a modifié la description';
+  if (e.field === 'commentaire') return `a commenté : « ${e.new_value ?? ''} »`;
+  if (e.field === 'commentaire supprimé') return `a supprimé un commentaire : « ${e.old_value ?? ''} »`;
   if (e.field === 'cap') return `cap : ${e.old_value ?? '—'} → ${e.new_value ?? '—'}`;
   if (e.field === 'pièce jointe') return e.new_value ? `a joint « ${e.new_value} »` : `a retiré « ${e.old_value} »`;
   return `${e.field} : ${e.old_value ?? '—'} → ${e.new_value ?? '—'}`;

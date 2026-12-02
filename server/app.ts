@@ -1259,6 +1259,11 @@ export function createApp(opts: AppOptions = {}) {
     if (text.length > MAX_COMMENT) fail(400, `Le commentaire ne doit pas dépasser ${MAX_COMMENT} caractères.`);
     return text;
   };
+  // Historique du ticket : l'ajout et la suppression d'un commentaire y sont notés, avec un extrait du texte.
+  const excerpt = (body: string) => { const one = body.replace(/\s+/g, ' ').trim(); return one.length > 80 ? `${one.slice(0, 79)}…` : one; };
+  const noteComment = (orgId: number, ticketId: number, userId: number, field: 'commentaire' | 'commentaire supprimé', body: string) =>
+    run('INSERT INTO history (org_id, ticket_id, user_id, field, old_value, new_value) VALUES (?,?,?,?,?,?)',
+      orgId, ticketId, userId, field, field === 'commentaire supprimé' ? excerpt(body) : null, field === 'commentaire' ? excerpt(body) : null);
   router.add('GET', '/api/tickets/:id/comments', async (ctx) => {
     const c = await requireChild<TicketRow>(ctx, 'tickets', ctx.params.id);
     const rows = await all<CommentRow & { author_name: string | null }>(
@@ -1269,8 +1274,13 @@ export function createApp(opts: AppOptions = {}) {
   router.add('POST', '/api/tickets/:id/comments', async (ctx) => {
     const c = await requireChild<TicketRow>(ctx, 'tickets', ctx.params.id, { write: true });
     if (c.row.deleted_at) fail(404, 'Ticket supprimé.');
-    const r = await run('INSERT INTO comments (org_id, project_id, ticket_id, author_id, body) VALUES (?,?,?,?,?)',
-      c.project.org_id, c.project.id, c.row.id, c.user.id, commentBody(ctx.body.body));
+    const body = commentBody(ctx.body.body);
+    const r = await tx(async () => {
+      const ins = await run('INSERT INTO comments (org_id, project_id, ticket_id, author_id, body) VALUES (?,?,?,?,?)',
+        c.project.org_id, c.project.id, c.row.id, c.user.id, body);
+      await noteComment(c.project.org_id, c.row.id, c.user.id, 'commentaire', body);
+      return ins;
+    });
     broadcast(c.project.id, { type: 'changed', by: c.user.id, ticket: c.row.id });
     return { id: r.lastInsertRowid };
   });
@@ -1284,7 +1294,10 @@ export function createApp(opts: AppOptions = {}) {
   router.add('DELETE', '/api/comments/:id', async (ctx) => {
     const c = await requireChild<CommentRow>(ctx, 'comments', ctx.params.id, { write: true });
     if (c.row.author_id !== c.user.id && !c.isAdmin) fail(403, 'Vous ne pouvez supprimer que vos propres commentaires.');
-    await run('DELETE FROM comments WHERE id = ?', c.row.id);
+    await tx(async () => {
+      await run('DELETE FROM comments WHERE id = ?', c.row.id);
+      await noteComment(c.project.org_id, c.row.ticket_id, c.user.id, 'commentaire supprimé', c.row.body);
+    });
     broadcast(c.project.id, { type: 'changed', by: c.user.id, ticket: c.row.ticket_id });
     return { ok: true };
   });
