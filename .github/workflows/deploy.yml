@@ -5,7 +5,7 @@
 #   sur GitHub (ghcr.io) puis déploiement sur le VPS par SSH, avec contrôle de santé.
 # Secrets GitHub à créer (Settings › Secrets and variables › Actions) :
 #   GHCR_TOKEN : jeton personnel du compte « sofianekali » (droits write:packages et read:packages).
-#                L'image est publiée sous ghcr.io/sofianekali/capj, hors du compte du dépôt (easyapi24) :
+#                L'image est publiée sous ghcr.io/sofianekali/capj, hors du compte du dépôt (Tala-Solution) :
 #                le jeton automatique de GitHub Actions n'y a pas accès.
 #   VPS_HOST, VPS_USERNAME, VPS_SSH_KEY, et si besoin VPS_SSH_PASSPHRASE, VPS_SSH_PORT, VPS_PASSWORD (comme IzyInbox).
 # =============================================================================

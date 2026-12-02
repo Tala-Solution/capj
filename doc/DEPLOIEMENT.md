@@ -17,7 +17,7 @@ Pendant la bêta, `PAIEMENT=beta` : CapJ est gratuit, sans paiement simulé, san
 Faire pointer le domaine vers le VPS : chez le registraire de `capj.fr`, un enregistrement **A** `capj.fr` → adresse IP du VPS (la même qu'IzyInbox). Attendre que `ping capj.fr` réponde avec cette adresse : Let's Encrypt en a besoin pour créer le certificat.
 
 ### 2. Secrets GitHub
-Dans `easyapi24/capj` › Settings › Secrets and variables › Actions, créer les mêmes secrets que pour IzyInbox :
+Dans `Tala-Solution/capj` › Settings › Secrets and variables › Actions, créer les mêmes secrets que pour IzyInbox :
 
 | Secret | Contenu |
 |---|---|
@@ -28,7 +28,7 @@ Dans `easyapi24/capj` › Settings › Secrets and variables › Actions, créer
 | `VPS_SSH_PASSPHRASE` | facultatif |
 | `VPS_SSH_PORT` | facultatif (22 par défaut) |
 
-**Jeton `GHCR_TOKEN`.** L'image est publiée sous `ghcr.io/sofianekali/capj`, alors que le code est dans `easyapi24/capj` : le jeton automatique de GitHub Actions ne peut pas écrire chez `sofianekali`. Connecté en **sofianekali** sur GitHub : Settings › Developer settings › Personal access tokens › **Tokens (classic)** › Generate new token, cocher `write:packages` (qui inclut `read:packages`), choisir une date d'expiration et noter le rappel pour le renouveler. Coller le jeton dans le secret `GHCR_TOKEN` du dépôt `easyapi24/capj`.
+**Jeton `GHCR_TOKEN`.** L'image est publiée sous `ghcr.io/sofianekali/capj`, alors que le code est dans `Tala-Solution/capj` : le jeton automatique de GitHub Actions ne peut pas écrire chez `sofianekali`. Connecté en **sofianekali** sur GitHub : Settings › Developer settings › Personal access tokens › **Tokens (classic)** › Generate new token, cocher `write:packages` (qui inclut `read:packages`), choisir une date d'expiration et noter le rappel pour le renouveler. Coller le jeton dans le secret `GHCR_TOKEN` du dépôt `Tala-Solution/capj`.
 
 Le même jeton sert au VPS pour télécharger l'image (le paquet reste privé) : il n'est pas enregistré sur le VPS, la session Docker est fermée après chaque déploiement.
 
