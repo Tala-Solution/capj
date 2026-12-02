@@ -1,0 +1,16 @@
+# Rien de secret ni d'inutile dans l'image.
+node_modules
+dist
+.env
+.env.*
+.git
+.github
+.vscode
+.idea
+test
+data
+deploy
+doc
+backups
+*.md
+*.log

@@ -26,6 +26,10 @@ export interface AppOptions {
   productAdmins?: string[];
   feedbackEmail?: string;
   mailer?: Mailer | null; // null : aucun envoi réel (tests)
+  // Paiement : « demo » = paiement simulé (carte 4242, développement) ; « beta » = bêta gratuite, sans paiement
+  // (pas de lecture seule en fin d'essai, limites de l'offre Équipe). Par défaut : demo en développement, beta en production.
+  paiement?: 'demo' | 'beta';
+  jobs?: boolean; // tâches planifiées (résumé quotidien) : actives par défaut en production
 }
 // Contexte d'une requête après vérification des droits.
 interface OrgCtx { user: UserRow; org: OrgRow; role: Role; isAdmin: boolean }
@@ -58,6 +62,9 @@ export function createApp(opts: AppOptions = {}) {
   const productAdmins = (opts.productAdmins ?? String(process.env.ADMIN_PRODUIT_EMAILS || '').split(','))
     .map((e: string) => e.trim().toLowerCase()).filter(Boolean);
   const feedbackEmail = opts.feedbackEmail ?? process.env.RETOURS_EMAIL ?? '';
+  const envPaiement = process.env.PAIEMENT === 'demo' || process.env.PAIEMENT === 'beta' ? process.env.PAIEMENT : null;
+  const paiement: 'demo' | 'beta' = opts.paiement ?? envPaiement ?? (dev ? 'demo' : 'beta');
+  const beta = paiement === 'beta';
   const db = openDb(opts.databaseUrl || process.env.DATABASE_URL);
   // Interface React compilée par Vite (« npm run build » ou « npm run dev »).
   const publicDir = opts.publicDir || path.join(import.meta.dirname, '..', 'dist');
@@ -157,7 +164,10 @@ export function createApp(opts: AppOptions = {}) {
     return { user, org, role: m.role, isAdmin: m.role === 'admin' };
   }
   function requireAdmin<C extends OrgCtx>(c: C): C { if (!c.isAdmin) fail(403, 'Action réservée aux admins.'); return c; }
-  function isReadOnly(org: OrgRow): boolean { return org.sub_status === 'trial' && now() > org.trial_ends_at; }
+  // Bêta gratuite : jamais de lecture seule pour cause d'essai terminé.
+  function isReadOnly(org: OrgRow): boolean { return !beta && org.sub_status === 'trial' && now() > org.trial_ends_at; }
+  // Limites de l'offre ; pendant la bêta gratuite, une organisation à l'essai a celles de l'offre Équipe.
+  function limitsOf(org: OrgRow): D.Plan { return beta && org.plan === 'essai' ? { ...D.PLANS.equipe, label: 'Bêta' } : D.PLANS[org.plan]; }
   function requireWritable<C extends OrgCtx>(c: C): C {
     if (isReadOnly(c.org)) fail(402, "L'essai est terminé : l'organisation est en lecture seule. Choisissez une offre pour continuer.", { code: 'READ_ONLY' });
     return c;
@@ -455,8 +465,8 @@ export function createApp(opts: AppOptions = {}) {
     const existing = await one<InvitationRow>("SELECT * FROM invitations WHERE org_id = ? AND email = ? AND status = 'pending' AND expires_at > ?", c.org.id, email, now());
     if (existing) fail(409, 'Une invitation est déjà en attente pour cette adresse : renvoyez-la.');
     const u = await orgUsage(c.org.id);
-    const limit = D.PLANS[c.org.plan].members;
-    if (u.members + u.pending >= limit) fail(402, `Votre offre ${D.PLANS[c.org.plan].label} est limitée à ${limit} membres (invitations en attente comprises). Changez d'offre pour inviter davantage.`, { code: 'PLAN_LIMIT' });
+    const limit = limitsOf(c.org).members;
+    if (u.members + u.pending >= limit) fail(402, `Votre offre ${limitsOf(c.org).label} est limitée à ${limit} membres (invitations en attente comprises). Changez d'offre pour inviter davantage.`, { code: 'PLAN_LIMIT' });
     const inv = { email, role, token: token(), expires_at: now() + INVITE_TTL_MS };
     await run('INSERT INTO invitations (org_id, email, role, token, expires_at, created_by) VALUES (?,?,?,?,?,?)', c.org.id, email, role, inv.token, inv.expires_at, c.user.id);
     await sendInvitation(c.org, inv, c.user);
@@ -509,13 +519,14 @@ export function createApp(opts: AppOptions = {}) {
     return {
       plan: c.org.plan, billing_cycle: c.org.billing_cycle, sub_status: c.org.sub_status, trial_ends_at: c.org.trial_ends_at, read_only: isReadOnly(c.org),
       purge_at: isReadOnly(c.org) ? c.org.trial_ends_at + D.READONLY_RETENTION_DAYS * DAY : null,
-      plans, usage: await orgUsage(c.org.id),
+      plans, usage: await orgUsage(c.org.id), paiement,
       invoices: await all('SELECT id, number, plan, cycle, amount_ht, created_at FROM invoices WHERE org_id = ? ORDER BY id DESC', c.org.id),
     };
   });
 
   router.add('POST', '/api/org/billing/subscribe', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
+    if (beta) fail(503, "CapJ est gratuit pendant la bêta : le paiement en ligne arrivera plus tard.", { code: 'BETA' });
     const { plan, cycle = 'mensuel', card } = ctx.body;
     if (!D.isPlanKey(plan) || plan === 'essai') fail(400, 'Offre inconnue.');
     if (cycle !== 'mensuel' && cycle !== 'annuel') fail(400, 'Rythme de paiement inconnu.');
@@ -606,8 +617,8 @@ export function createApp(opts: AppOptions = {}) {
     return [...new Set(arr)].sort().join(',');
   }
   async function checkProjectLimit(org: OrgRow, extra = 1): Promise<void> {
-    const limit = D.PLANS[org.plan].projects;
-    if ((await orgUsage(org.id)).projects + extra > limit) fail(402, `Votre offre ${D.PLANS[org.plan].label} est limitée à ${limit} projet${limit > 1 ? 's' : ''} actif${limit > 1 ? 's' : ''}. Archivez un projet ou changez d'offre.`, { code: 'PLAN_LIMIT' });
+    const limit = limitsOf(org).projects;
+    if ((await orgUsage(org.id)).projects + extra > limit) fail(402, `Votre offre ${limitsOf(org).label} est limitée à ${limit} projet${limit > 1 ? 's' : ''} actif${limit > 1 ? 's' : ''}. Archivez un projet ou changez d'offre.`, { code: 'PLAN_LIMIT' });
   }
   async function createStructure(projectId: number, orgId: number, tpl: Omit<D.Template, 'label'>): Promise<void> {
     for (const [i, col] of tpl.columns.entries()) await run('INSERT INTO columns (org_id, project_id, name, position, in_scope, is_done, is_wip, folded, wip_limit) VALUES (?,?,?,?,?,?,?,?,?)', orgId, projectId, col.name, i, col.in_scope ? 1 : 0, col.is_done ? 1 : 0, col.is_wip ? 1 : 0, col.folded ? 1 : 0, col.wip_limit ?? null);
@@ -1252,6 +1263,9 @@ export function createApp(opts: AppOptions = {}) {
     return undefined;
   });
 
+  // Contrôle de santé (Docker, déploiement, surveillance) : le serveur répond et la base aussi.
+  router.add('GET', '/api/health', async () => { await one('SELECT 1 AS ok'); return { ok: true }; });
+
   // ===================================================================
   // NOTIFICATIONS : résumé quotidien (à lancer chaque matin par une tâche planifiée)
   // ===================================================================
@@ -1393,7 +1407,18 @@ export function createApp(opts: AppOptions = {}) {
 
   const timer = setInterval(() => purgeTrash().catch((e) => console.error('Purge corbeille :', e)), 6 * 3600 * 1000);
   timer.unref();
-  server.on('close', () => { clearInterval(timer); for (const set of streams.values()) for (const c of set) c.res.end(); db.close().catch(() => {}); });
+  // Résumé quotidien : une fois par jour, à partir de 7 h (heure de Paris). La table job_runs garantit
+  // un seul envoi par jour, même si le serveur redémarre.
+  const jobsOn = opts.jobs ?? !dev;
+  const jobTimer = jobsOn ? setInterval(() => {
+    const hour = Number(new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: 'numeric', hour12: false }).format(new Date(now())));
+    if (hour < 7) return;
+    one<{ day: string }>("INSERT INTO job_runs (name, day) VALUES ('resume-quotidien', ?) ON CONFLICT DO NOTHING RETURNING day", D.todayIso(new Date(now())))
+      .then((r) => (r ? dailyDigest().then((n) => console.log(`📨 Résumé quotidien : ${n} e-mail(s).`)) : undefined))
+      .catch((e) => console.error('Résumé quotidien :', e));
+  }, 10 * 60 * 1000) : null;
+  jobTimer?.unref();
+  server.on('close', () => { clearInterval(timer); if (jobTimer) clearInterval(jobTimer); for (const set of streams.values()) for (const c of set) c.res.end(); db.close().catch(() => {}); });
 
   return { server, db, mailer, purgeTrash, dailyDigest };
 }
@@ -1410,4 +1435,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   db.migrate() // crée les tables manquantes (idempotent)
     .then(() => server.listen(port, () => console.log(`CapJ démarré sur http://localhost:${port}`)))
     .catch((e: Error) => { console.error('Connexion à PostgreSQL impossible :', e.message); process.exit(1); });
+  // Arrêt propre (docker stop, redéploiement) : on ferme les connexions, puis la base.
+  const stop = (signal: string) => {
+    console.log(`${signal} reçu : arrêt de CapJ…`);
+    server.close(() => process.exit(0));
+    server.closeIdleConnections();
+    setTimeout(() => server.closeAllConnections(), 3000).unref(); // flux temps réel encore ouverts
+    setTimeout(() => process.exit(0), 8000).unref();
+  };
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  process.on('SIGINT', () => stop('SIGINT'));
 }

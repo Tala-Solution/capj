@@ -20,7 +20,8 @@ export function BillingPage() {
     <Layout active="abonnement">
       <div className="stack">
         <div><Pastille>Votre offre</Pastille><h1>Abonnement</h1></div>
-        {b.read_only ? <div className="banner-warn">Essai terminé : lecture seule. Données conservées jusqu'au {fmtTs(b.purge_at ?? Date.now())}.</div>
+        {b.paiement === 'beta' && <div className="notice"><b>Bêta gratuite.</b> CapJ est gratuit pendant la bêta, avec les limites de l'offre Équipe (15 membres, projets illimités). Le paiement en ligne arrivera plus tard : les prix ci-dessous sont indicatifs.</div>}
+        {b.paiement === 'beta' ? null : b.read_only ? <div className="banner-warn">Essai terminé : lecture seule. Données conservées jusqu'au {fmtTs(b.purge_at ?? Date.now())}.</div>
           : b.sub_status === 'trial' ? <div className="notice">Essai gratuit jusqu'au {fmtTs(b.trial_ends_at)} (5 membres, 1 projet).</div>
             : <div className="notice">Offre active : {currentLabel} ({b.billing_cycle}).</div>}
         <p className="small muted">Utilisation : {b.usage.members} membres, {b.usage.pending} invitation(s) en attente, {b.usage.projects} projet(s) actif(s). Un projet archivé ne compte pas.</p>
@@ -37,7 +38,7 @@ export function BillingPage() {
               <div className="price">{c === 'annuel' ? `${p.annual} € HT/an` : `${p.price} € HT/mois`}</div>
               {c === 'annuel' && <div className="small muted">2 mois offerts</div>}
               <ul className="small"><li>{p.members} membres</li><li>{p.projects ? `${p.projects} projets actifs` : 'Projets illimités'}</li></ul>
-              {isCurrent ? <span className="pill accent">Offre actuelle</span>
+              {b.paiement === 'beta' ? null : isCurrent ? <span className="pill accent">Offre actuelle</span>
                 : <Button primary onClick={() => setPaying(p)}>{b.sub_status === 'active' ? 'Changer pour cette offre' : 'Choisir'}</Button>}
             </div>
           );

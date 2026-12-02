@@ -240,3 +240,11 @@ ALTER TABLE tickets ADD COLUMN IF NOT EXISTS cap_id INTEGER;   -- NULL = backlog
 ALTER TABLE mails ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'simulé';
 ALTER TABLE mails ADD COLUMN IF NOT EXISTS error TEXT;
 ALTER TABLE caps ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';  -- ce que le cap doit livrer (facultatif)
+
+-- Tâches planifiées déjà faites (une ligne par tâche et par jour) : le résumé quotidien ne part qu'une fois.
+CREATE TABLE IF NOT EXISTS job_runs (
+  name TEXT NOT NULL,
+  day DATE NOT NULL,
+  ran_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (name, day)
+);

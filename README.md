@@ -43,9 +43,10 @@ Paiement de démonstration : carte `4242 4242 4242 4242` (acceptée), `4000 0000
 | Inscription, connexion, mot de passe oublié (lien 1 h, usage unique), vérification de l'e-mail | ✅ |
 | Organisations, plusieurs projets, changement d'organisation | ✅ |
 | Rôles admin / collaborateur, invitations par e-mail (7 jours, renvoi, annulation) | ✅ |
-| Kanban : glisser-déposer, bouton « étape suivante », clavier, colonnes Plus tard / Parking repliées | ✅ |
+| Kanban : glisser-déposer, bouton « étape suivante », clavier, colonne Parking repliée, défilement par colonne | ✅ |
+| Caps (étapes datées), backlog sans date, clôture et bilan de cap, alerte si un cap dépasse la date cible | ✅ |
 | Limite « en cours » par personne et par colonne : alerte, jamais de blocage | ✅ |
-| Tickets : titre (160 car.), domaine, type, taille, responsable, notes, saisie rapide multiligne | ✅ |
+| Tickets : titre (160 car.), domaine, type, taille, responsable, description riche ; création au bas des colonnes ou par « + Nouveau ticket » (touche N) | ✅ |
 | Date « Fait » automatique (effacée si retour arrière), historique complet du ticket | ✅ |
 | Compte à rebours, jours ouvrés (jours fériés français exclus), courbe d'avancement + bandeau d'alerte | ✅ |
 | Journal des décisions (recherche), règles du jeu modifiables, décideur par domaine | ✅ |
@@ -60,15 +61,14 @@ Paiement de démonstration : carte `4242 4242 4242 4242` (acceptée), `4000 0000
 Les règles RG-01 à RG-07 sont appliquées **côté serveur** et couvertes par les tests (`test/api.test.js`).
 L'abonnement et la facturation sont réservés aux admins, consultation comprise (validé le 1er décembre 2026).
 
-## Avant la mise en production (à brancher)
+## Production
 
-1. **Paiement** : remplacer `POST /api/org/billing/subscribe` par Stripe Checkout + webhooks (TVA, prorata, vraies factures).
-2. **E-mails** : l'envoi passe aujourd'hui par la boîte Hostinger (SMTP). Pour la production, passer à un prestataire d'e-mails transactionnels hébergé en UE (meilleure délivrabilité, SPF/DKIM/DMARC) : il suffit de changer les variables `SMTP_*`.
-3. **Connexion Google** : prévue au cahier des charges, non incluse (elle demande un compte Google Cloud et une configuration OAuth).
-4. **Base de données** : PostgreSQL (schéma dans `db/schema.sql`). Pour la production, une base managée hébergée dans l'UE ; ajouter l'isolation au niveau de la base (row-level security) en plus des contrôles du serveur.
-5. **Hébergement UE** en HTTPS (Scaleway, OVHcloud, Clever Cloud), avec `NODE_ENV=production` et `APP_URL=https://…`. Ajouter une sauvegarde quotidienne et une alerte de disponibilité.
-6. **Tâches planifiées** : le résumé quotidien (`dailyDigest`) et la purge de la corbeille (déjà automatique toutes les 6 h).
-7. **Pages légales** : mentions légales, CGV/CGU, politique de confidentialité, DPA, registre des sous-traitants. Elles sont à faire relire par un juriste.
+Déploiement sur le VPS Hostinger (Docker, Traefik, PostgreSQL du VPS, GitHub Actions) : **[doc/DEPLOIEMENT.md](doc/DEPLOIEMENT.md)**.
+Mise en ligne : `git push origin main:production`. Réglages de production : modèle `.env.production.example`.
+
+Pendant la bêta, `PAIEMENT=beta` : pas de paiement (ni simulé), pas de lecture seule en fin d'essai, limites de l'offre Équipe.
+
+Reste à faire avant la vente : paiement Stripe (Checkout, webhooks, TVA, factures), connexion Google (reportée), pages légales relues par un juriste, SPF/DKIM/DMARC pour les e-mails, isolation au niveau de la base (row-level security).
 
 ## Choix faits sur les questions ouvertes (section 12)
 

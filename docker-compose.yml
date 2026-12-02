@@ -1,0 +1,44 @@
+# =============================================================================
+# CapJ en production sur le VPS Hostinger (même organisation qu'IzyInbox).
+# - Traefik, déjà installé sur le VPS, publie https://${CAPJ_DOMAIN} avec un certificat Let's Encrypt.
+# - PostgreSQL tourne dans le projet Docker « postgresql-iuel » : CapJ rejoint son réseau.
+# - Les réglages (base, e-mails, domaine) sont dans ~/capj/.env sur le VPS (modèle : .env.production.example).
+# =============================================================================
+services:
+  capj:
+    image: ${DOCKER_IMAGE:-ghcr.io/sofianekali/capj:latest}
+    container_name: capj
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+    # Port ouvert uniquement sur le VPS lui-même (contrôle après déploiement) ; le public passe par Traefik.
+    ports:
+      - "127.0.0.1:${CAPJ_LOCAL_PORT:-3100}:3000"
+    labels:
+      - "traefik.enable=true"
+      # Noms de routeurs propres à CapJ (ceux d'IzyInbox s'appellent « app ») : ils ne doivent pas se mélanger.
+      - "traefik.http.routers.capj.entrypoints=web"
+      - "traefik.http.routers.capj.rule=Host(`${CAPJ_DOMAIN}`)"
+      - "traefik.http.routers.capj.middlewares=capj-https"
+      - "traefik.http.middlewares.capj-https.redirectscheme.scheme=https"
+      - "traefik.http.middlewares.capj-https.redirectscheme.permanent=true"
+      - "traefik.http.routers.capj-secure.entrypoints=websecure"
+      - "traefik.http.routers.capj-secure.rule=Host(`${CAPJ_DOMAIN}`)"
+      - "traefik.http.routers.capj-secure.tls=true"
+      - "traefik.http.routers.capj-secure.tls.certresolver=letsencrypt"
+      - "traefik.http.services.capj.loadbalancer.server.port=3000"
+    networks:
+      - default
+      - postgres_net
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  postgres_net:
+    external: true
+    name: postgresql-iuel_default

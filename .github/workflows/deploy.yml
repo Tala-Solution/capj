@@ -1,0 +1,140 @@
+# =============================================================================
+# CapJ – tests, image Docker et déploiement sur le VPS Hostinger
+# - À chaque push sur main (et sur une pull request) : vérification des types, tests, compilation.
+# - Push sur la branche « production » (ou bouton « Run workflow ») : en plus, image Docker publiée
+#   sur GitHub (ghcr.io) puis déploiement sur le VPS par SSH, avec contrôle de santé.
+# Secrets GitHub à créer (Settings › Secrets and variables › Actions) :
+#   GHCR_TOKEN : jeton personnel du compte « sofianekali » (droits write:packages et read:packages).
+#                L'image est publiée sous ghcr.io/sofianekali/capj, hors du compte du dépôt (easyapi24) :
+#                le jeton automatique de GitHub Actions n'y a pas accès.
+#   VPS_HOST, VPS_USERNAME, VPS_SSH_KEY, et si besoin VPS_SSH_PASSPHRASE, VPS_SSH_PORT, VPS_PASSWORD (comme IzyInbox).
+# =============================================================================
+name: Tests et déploiement
+
+on:
+  push:
+    branches: [main, production]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE: ghcr.io/sofianekali/capj   # image publiée sous le compte sofianekali
+  GHCR_USER: sofianekali
+
+jobs:
+  tests:
+    name: Types, tests et compilation
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: capj
+          POSTGRES_PASSWORD: capj
+          POSTGRES_DB: capj_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U capj" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL_TEST: postgres://capj:capj@localhost:5432/capj_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  image:
+    name: Image Docker
+    needs: tests
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/production'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Connexion à ghcr.io (compte sofianekali)
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ env.GHCR_USER }}
+          password: ${{ secrets.GHCR_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          # Relie l'image au dépôt de code (visible depuis le paquet sur GitHub)
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
+          cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache,mode=max
+
+  deploy:
+    name: Déploiement sur le VPS
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copier les fichiers de déploiement dans ~/capj
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          port: ${{ secrets.VPS_SSH_PORT || 22 }}
+          source: "docker-compose.yml,.env.production.example,deploy/init-db.sh,deploy/backup.sh"
+          target: "~/capj"
+      - name: Mettre à jour le conteneur
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          passphrase: ${{ secrets.VPS_SSH_PASSPHRASE }}
+          port: ${{ secrets.VPS_SSH_PORT || 22 }}
+          command_timeout: 15m
+          script: |
+            set -e
+            cd ~/capj
+            chmod +x deploy/*.sh
+            # Les secrets restent sur le VPS : le fichier .env est créé une fois à la main (voir doc/DEPLOIEMENT.md).
+            if [ ! -f .env ]; then
+              echo "❌ ~/capj/.env est absent. Créez-le à partir de .env.production.example (doc/DEPLOIEMENT.md, étape 3), puis relancez le déploiement."
+              exit 1
+            fi
+            IMAGE="${{ env.IMAGE }}:${{ github.sha }}"
+            # Le VPS télécharge l'image privée avec le jeton de sofianekali, puis se déconnecte.
+            echo "${{ secrets.GHCR_TOKEN }}" | docker login ghcr.io -u "${{ env.GHCR_USER }}" --password-stdin
+            echo "📥 Image : $IMAGE"
+            DOCKER_IMAGE="$IMAGE" docker compose pull
+            DOCKER_IMAGE="$IMAGE" docker compose up -d --remove-orphans
+            [ -f .image-deployee ] && cp .image-deployee .image-precedente
+            echo "$IMAGE" > .image-deployee   # pour revenir en arrière si besoin (doc/DEPLOIEMENT.md)
+            docker logout ghcr.io
+            PORT_LOCAL=$(grep -E '^CAPJ_LOCAL_PORT=' .env | cut -d= -f2 | tr -d '\r')
+            PORT_LOCAL=${PORT_LOCAL:-3100}
+            for i in $(seq 1 12); do
+              if curl -sf "http://127.0.0.1:${PORT_LOCAL}/api/health" > /dev/null; then
+                echo "✅ CapJ répond (contrôle de santé OK)."
+                docker image prune -af --filter "until=168h" > /dev/null || true
+                exit 0
+              fi
+              echo "⏳ Attente du démarrage ($i/12)…"
+              sleep 5
+            done
+            echo "❌ CapJ ne répond pas. Derniers journaux :"
+            docker compose logs --tail=80 capj
+            exit 1

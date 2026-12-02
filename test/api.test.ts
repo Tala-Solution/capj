@@ -446,3 +446,19 @@ test('Retours utilisateurs : envoi, suivi, notification, vue réservée à l\'é
   assert.equal((await admin.call('GET', '/api/feedback?status=en_cours')).data.feedback.length, 1);
   assert.equal((await collab.call('GET', '/api/feedback/mine')).data.feedback[1].status, 'en_cours', 'le statut est visible par l\'auteur');
 });
+
+test('Production : contrôle de santé et bêta gratuite (pas de paiement simulé, pas de lecture seule)', async () => {
+  const health = await client().call('GET', '/api/health');
+  assert.equal(health.status, 200); assert.equal(health.data.ok, true);
+  // Une seconde application en mode bêta, sur la même base.
+  const beta = createApp({ databaseUrl: process.env.DATABASE_URL_TEST, dev: true, quiet: true, mailer: null, paiement: 'beta', jobs: false });
+  await new Promise<void>((r) => beta.server.listen(0, r));
+  const url = `http://localhost:${(beta.server.address() as AddressInfo).port}`;
+  try {
+    const call = (method: string, path: string, body?: unknown) => fetch(url + path, { method, headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'capj', cookie: admin.cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const billing = (await (await call('GET', '/api/org/billing')).json()) as Json;
+    assert.equal(billing.paiement, 'beta');
+    const sub = await call('POST', '/api/org/billing/subscribe', { plan: 'equipe', cycle: 'mensuel', card: '4242 4242 4242 4242' });
+    assert.equal(sub.status, 503, 'aucun paiement simulé en bêta');
+  } finally { await new Promise<void>((r) => beta.server.close(() => r())); }
+});
