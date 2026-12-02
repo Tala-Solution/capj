@@ -13,8 +13,20 @@ Pendant la bêta, `PAIEMENT=beta` : CapJ est gratuit, sans paiement simulé, san
 
 ## Mise en place (une seule fois)
 
-### 1. Domaine
-En attendant `capj.fr`, CapJ est publié sur **`capj.srv1646635.hstgr.cloud`**, un sous-domaine du VPS déjà dirigé vers lui (comme EasyFret). Pour passer à `capj.fr` plus tard : enregistrement **A** `capj.fr` → `187.77.171.192`, variable GitHub `CAPJ_DOMAIN=capj.fr`, puis modifier `CAPJ_DOMAIN` et `APP_URL` dans `~/capj/.env` sur le VPS.
+### 1. Domaines
+Adresse principale : **capj.fr**. `capjapp.fr`, `capjapp.com`, les versions `www` et l'adresse provisoire `capj.srv1646635.hstgr.cloud` redirigent vers elle (redirection permanente, chemin conservé). Chaque domaine a son propre certificat Let's Encrypt : un domaine pas encore prêt ne bloque pas les autres.
+
+1. Dans la zone DNS de **chaque** domaine (hPanel du compte qui possède les domaines › Domaines › DNS / serveurs de noms), supprimer les enregistrements du parking (`A`, `AAAA`, `CNAME` sur `@` et `www`), puis créer :
+
+   | Type | Nom | Valeur | TTL |
+   |---|---|---|---|
+   | A | `@` | `187.77.171.192` | 3600 |
+   | A | `www` | `187.77.171.192` | 3600 |
+
+2. Vérifier que `capj.fr` répond avec `187.77.171.192` (`nslookup capj.fr`).
+3. Dans GitHub, environnement `prod`, créer la variable **`CAPJ_DOMAIN` = `capj.fr`**, puis relancer un déploiement : l'adresse principale est mise à jour dans `~/capj/.env` et les certificats sont demandés.
+
+Tant que `CAPJ_DOMAIN` n'est pas défini, l'application reste sur `capj.srv1646635.hstgr.cloud`.
 
 ### 2. Secrets GitHub
 Dans `Tala-Solution/capj` › Settings › **Environments › prod** › Environment secrets (le déploiement utilise l'environnement `prod`) :
@@ -26,7 +38,7 @@ Dans `Tala-Solution/capj` › Settings › **Environments › prod** › Environ
 | `VPS_SSH_KEY` | la clé privée de déploiement (fichier `.cles/capj_deploy` du dossier local, lignes `BEGIN` et `END` comprises) ; sa clé publique est déjà installée sur le VPS |
 | `SMTP_PASS` | mot de passe de la boîte mail d'envoi (`contact@tala-solution.com`) |
 
-Variable d'environnement facultative : `CAPJ_DOMAIN` si le domaine n'est plus `capj.srv1646635.hstgr.cloud`.
+Variable de l'environnement `prod` : `CAPJ_DOMAIN` = `capj.fr` (voir étape 1).
 
 L'image est publiée sous l'organisation **Tala-Solution** avec le jeton automatique de GitHub Actions : aucun jeton personnel à créer. Le paquet `capj` reste privé.
 

@@ -7,7 +7,8 @@
 # Secrets de l'environnement GitHub « prod » (Settings › Environments › prod) :
 #   VPS_HOST (187.77.171.192), VPS_USERNAME (root), VPS_SSH_KEY (clé privée de déploiement),
 #   SMTP_PASS (mot de passe de la boîte mail d'envoi) ; si besoin VPS_SSH_PORT.
-# Variable GitHub facultative (onglet Variables) : CAPJ_DOMAIN (par défaut capj.srv1646635.hstgr.cloud).
+# Variable GitHub facultative : CAPJ_DOMAIN, l'adresse principale (par défaut capj.srv1646635.hstgr.cloud ;
+#   capj.fr une fois ses DNS dirigés vers le VPS). Elle est réappliquée à ~/capj/.env à chaque déploiement.
 # Au premier déploiement, le VPS crée lui-même la base « capj » et ~/capj/.env : rien à faire à la main.
 # =============================================================================
 name: Tests et déploiement
@@ -133,6 +134,11 @@ jobs:
               printf 'SMTP_PASS=%s\n' "$SMTP_PASS" >> .env
               echo "✅ ~/capj/.env créé (domaine : ${CAPJ_DOMAIN})."
             fi
+            # Adresse principale : réappliquée à chaque déploiement (variable GitHub CAPJ_DOMAIN).
+            set_env() { if grep -q "^$1=" .env; then sed -i "s#^$1=.*#$1=$2#" .env; else printf '%s=%s\n' "$1" "$2" >> .env; fi; }
+            set_env CAPJ_DOMAIN "$CAPJ_DOMAIN"
+            set_env APP_URL "https://${CAPJ_DOMAIN}"
+            echo "🌐 Adresse principale : https://${CAPJ_DOMAIN}"
             IMAGE="${{ env.IMAGE }}:${{ github.sha }}"
             # Jeton valable le temps du déploiement seulement ; la session Docker est fermée ensuite.
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin

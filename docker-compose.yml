@@ -21,14 +21,47 @@ services:
       - "127.0.0.1:${CAPJ_LOCAL_PORT:-3100}:3000"
     labels:
       - "traefik.enable=true"
-      # Traefik tourne en réseau « host » et redirige déjà tout le HTTP vers HTTPS : un seul routeur suffit.
+      # Traefik tourne en réseau « host » et redirige déjà tout le HTTP vers HTTPS (pas de routeur HTTP).
       # Il joint CapJ par son réseau capj_default (noms de routeurs propres à CapJ, distincts d'EasyFret).
       - "traefik.docker.network=capj_default"
+      - "traefik.http.services.capj.loadbalancer.server.port=3000"
+      # Adresse principale (CAPJ_DOMAIN, capj.fr) : l'application. Priorité haute : elle l'emporte sur
+      # le routeur de redirection qui contient le même nom.
       - "traefik.http.routers.capj-secure.entrypoints=websecure"
       - "traefik.http.routers.capj-secure.rule=Host(`${CAPJ_DOMAIN}`)"
+      - "traefik.http.routers.capj-secure.priority=100"
       - "traefik.http.routers.capj-secure.tls=true"
       - "traefik.http.routers.capj-secure.tls.certresolver=letsencrypt"
-      - "traefik.http.services.capj.loadbalancer.server.port=3000"
+      - "traefik.http.routers.capj-secure.service=capj"
+      # Autres adresses : redirection permanente vers l'adresse principale, en gardant le chemin.
+      # Un routeur (donc un certificat) par domaine : un domaine pas encore prêt ne bloque pas les autres.
+      - "traefik.http.middlewares.capj-canonique.redirectregex.regex=^https?://[^/]+/(.*)"
+      - "traefik.http.middlewares.capj-canonique.redirectregex.replacement=https://${CAPJ_DOMAIN}/$${1}"
+      - "traefik.http.middlewares.capj-canonique.redirectregex.permanent=true"
+      - "traefik.http.routers.capj-fr.entrypoints=websecure"
+      - "traefik.http.routers.capj-fr.rule=Host(`capj.fr`) || Host(`www.capj.fr`)"
+      - "traefik.http.routers.capj-fr.priority=1"
+      - "traefik.http.routers.capj-fr.middlewares=capj-canonique"
+      - "traefik.http.routers.capj-fr.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.capj-fr.service=capj"
+      - "traefik.http.routers.capjapp-fr.entrypoints=websecure"
+      - "traefik.http.routers.capjapp-fr.rule=Host(`capjapp.fr`) || Host(`www.capjapp.fr`)"
+      - "traefik.http.routers.capjapp-fr.priority=1"
+      - "traefik.http.routers.capjapp-fr.middlewares=capj-canonique"
+      - "traefik.http.routers.capjapp-fr.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.capjapp-fr.service=capj"
+      - "traefik.http.routers.capjapp-com.entrypoints=websecure"
+      - "traefik.http.routers.capjapp-com.rule=Host(`capjapp.com`) || Host(`www.capjapp.com`)"
+      - "traefik.http.routers.capjapp-com.priority=1"
+      - "traefik.http.routers.capjapp-com.middlewares=capj-canonique"
+      - "traefik.http.routers.capjapp-com.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.capjapp-com.service=capj"
+      - "traefik.http.routers.capj-vps.entrypoints=websecure"
+      - "traefik.http.routers.capj-vps.rule=Host(`capj.srv1646635.hstgr.cloud`)"
+      - "traefik.http.routers.capj-vps.priority=1"
+      - "traefik.http.routers.capj-vps.middlewares=capj-canonique"
+      - "traefik.http.routers.capj-vps.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.capj-vps.service=capj"
     networks:
       - default
       - postgres_net
