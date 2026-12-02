@@ -462,3 +462,14 @@ dialog.nouveau-ticket { width: min(560px, 96vw); }
 /* Description du cap affiché, au-dessus du tableau. */
 .cap-description { margin: 0 0 14px; padding: 10px 14px; background: var(--accent-soft); border-radius: var(--rayon-champ); font-size: .875rem; line-height: 1.5; white-space: pre-line; max-width: 900px; }
 .cap-description b { color: var(--accent); }
+
+/* Commentaires d'un ticket (aperçu). */
+.commentaires { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.commentaires > li { display: flex; gap: 10px; align-items: flex-start; }
+.commentaire { flex: 1; min-width: 0; }
+.texte-commentaire { margin: 4px 0 0; white-space: pre-wrap; word-break: break-word; font-size: .875rem; line-height: 1.5; }
+.actions-commentaire { gap: 10px; margin-top: 2px; }
+.actions-commentaire .lien { font-size: .75rem; padding: 2px 0; }
+button.lien.lien-danger { color: var(--danger); }
+.nouveau-commentaire { display: flex; flex-direction: column; gap: 8px; }
+.nouveau-commentaire textarea { resize: vertical; min-height: 64px; }

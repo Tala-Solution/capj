@@ -159,6 +159,7 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId, onEdit
     const type = board.types.find((x) => x.id === t.type_id);
     const nextCol = !col.folded ? main[main.findIndex((c) => c.id === col.id) + 1] : undefined;
     const clips = board.attachment_counts?.[t.id] ?? 0;
+    const notes = board.comment_counts?.[t.id] ?? 0;
     const overWip = !!col.is_wip && !!t.assignee_id && (board.wip.per_person[t.assignee_id] || 0) > board.wip.limit;
     const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
       if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); if (e.shiftKey && can.write) onEdit(t.id); else setOpenId(t.id); return; }
@@ -187,6 +188,11 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId, onEdit
           {clips > 0 && (
             <span className="clip" title={`${clips} pièce${clips > 1 ? 's' : ''} jointe${clips > 1 ? 's' : ''}`}>
               <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" /></svg>{clips}
+            </span>
+          )}
+          {notes > 0 && (
+            <span className="clip" title={`${notes} commentaire${notes > 1 ? 's' : ''}`}>
+              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 21l1.8-5.5A8 8 0 1 1 21 12z" /></svg>{notes}
             </span>
           )}
           {overWip && <span className="pill warn" title="Limite « en cours » dépassée pour ce responsable">limite</span>}

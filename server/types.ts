@@ -46,6 +46,11 @@ export interface CapRow {
   id: number; org_id: number; project_id: number; name: string; description: string; target_date: string;
   closed_at: string | null; left_count: number | null; created_at: string;
 }
+// Commentaire sur un ticket.
+export interface CommentRow {
+  id: number; org_id: number; project_id: number; ticket_id: number; author_id: number | null;
+  body: string; created_at: string; updated_at: string | null;
+}
 export interface DomainRow { id: number; org_id: number; project_id: number; name: string; decider_id: number | null }
 export interface TicketTypeRow { id: number; org_id: number; project_id: number; name: string }
 export interface DecisionRow {

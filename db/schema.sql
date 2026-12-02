@@ -248,3 +248,16 @@ CREATE TABLE IF NOT EXISTS job_runs (
   ran_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (name, day)
 );
+
+-- Commentaires sur un ticket : texte simple, auteur, date. L'auteur modifie les siens ; l'auteur ou un admin les supprime.
+CREATE TABLE IF NOT EXISTS comments (
+  id SERIAL PRIMARY KEY,
+  org_id INTEGER NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id INTEGER NOT NULL,
+  ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  author_id INTEGER,                             -- vide si l'auteur a quitté l'organisation et a été supprimé
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_comments_ticket ON comments(ticket_id, org_id);

@@ -5,6 +5,7 @@ import type { Board, HistoryEntry, Ticket } from '../../types';
 import { Avatar, useLoad, useToast } from '../../ui';
 import { fmtDateTime } from '../../util';
 import { Attachments } from './Attachments';
+import { Comments } from './Comments';
 import { capLabel, LeaveCapDialog, openCaps } from './Caps';
 import { domainClass, statusClass } from './colors';
 import { Icon, RichView } from './RichText';
@@ -187,6 +188,7 @@ export function TicketPreview({ ticket: t, board, can, version, reload, onEdit, 
         <h3 className="row" style={{ gap: 6 }}><Icon name="clip" size={14} />Pièces jointes</h3>
         <Attachments ticketId={t.id} editable={false} canRemove={() => false} version={version} />
       </section>
+      <Comments ticketId={t.id} canWrite={write} version={version} reload={reload} />
       <section aria-label="Historique">
         <h3>Historique</h3>
         <ul className="history small" style={{ paddingLeft: 18, margin: 0 }}>

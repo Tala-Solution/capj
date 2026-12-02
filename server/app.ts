@@ -11,7 +11,7 @@ import * as D from './domain.ts';
 import { fail, HttpError, Router, readJson, readRaw, parseCookies, sendJson, serveStatic, SECURITY_HEADERS } from './http.ts';
 import { createFileStore, sniffImage } from './storage.ts';
 import type {
-  AttachmentRow, Body, CapRow, ColumnRow, Ctx, DecisionRow, DomainRow, FeedbackRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
+  AttachmentRow, Body, CapRow, ColumnRow, CommentRow, Ctx, DecisionRow, DomainRow, FeedbackRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
   InvoiceRow, LoginAttemptRow, ResetTokenRow, Role, SessionRow, TicketRow, UserRow,
 } from './types.ts';
 
@@ -380,7 +380,7 @@ export function createApp(opts: AppOptions = {}) {
     const c = requireAdmin(await requireOrg(ctx));
     if (String(ctx.body.confirm_name || '').trim() !== c.org.name) fail(400, "Retapez exactement le nom de l'organisation pour confirmer.");
     await tx(async () => {
-      for (const t of ['tickets', 'history', 'decisions', 'domains', 'ticket_types', 'columns', 'caps', 'invoices']) await run(`DELETE FROM ${t} WHERE org_id = ?`, c.org.id);
+      for (const t of ['comments', 'tickets', 'history', 'decisions', 'domains', 'ticket_types', 'columns', 'caps', 'invoices']) await run(`DELETE FROM ${t} WHERE org_id = ?`, c.org.id);
       await run('DELETE FROM user_filters WHERE project_id IN (SELECT id FROM projects WHERE org_id = ?)', c.org.id);
       await run('DELETE FROM projects WHERE org_id = ?', c.org.id);
       await run('DELETE FROM invitations WHERE org_id = ?', c.org.id);
@@ -406,6 +406,7 @@ export function createApp(opts: AppOptions = {}) {
       types: await all('SELECT * FROM ticket_types WHERE org_id = ?', id),
       tickets: await all('SELECT * FROM tickets WHERE org_id = ?', id),
       historique: await all('SELECT * FROM history WHERE org_id = ?', id),
+      commentaires: await all('SELECT * FROM comments WHERE org_id = ?', id),
       pieces_jointes: await all('SELECT id, ticket_id, name, mime, size, created_at FROM attachments WHERE org_id = ?', id), // métadonnées (fichiers téléchargeables dans l'application)
       decisions: await all('SELECT * FROM decisions WHERE org_id = ?', id),
       factures: await all('SELECT * FROM invoices WHERE org_id = ?', id),
@@ -703,13 +704,15 @@ export function createApp(opts: AppOptions = {}) {
     const filters = await one('SELECT data FROM user_filters WHERE user_id = ? AND project_id = ?', c.user.id, p.id);
     const attachmentCounts: Record<number, number> = {};
     for (const r of await all<{ ticket_id: number; n: number }>('SELECT ticket_id, COUNT(*) n FROM attachments WHERE project_id = ? AND inline = 0 GROUP BY ticket_id', p.id)) attachmentCounts[r.ticket_id] = r.n;
+    const commentCounts: Record<number, number> = {};
+    for (const r of await all<{ ticket_id: number; n: number }>('SELECT ticket_id, COUNT(*) n FROM comments WHERE project_id = ? AND org_id = ? GROUP BY ticket_id', p.id, p.org_id)) commentCounts[r.ticket_id] = r.n;
     return {
       project: { ...p, archived: !!p.archived, exclude_holidays: !!p.exclude_holidays },
       summary: await projectSummary(p), burndown: bd, caps, active_cap_id: active?.id ?? null, columns, tickets, members,
       domains: await all('SELECT * FROM domains WHERE project_id = ? AND org_id = ? ORDER BY name', p.id, p.org_id),
       types: await all('SELECT * FROM ticket_types WHERE project_id = ? AND org_id = ? ORDER BY id', p.id, p.org_id),
       wip: { per_person: perPerson, limit: p.wip_per_person },
-      attachment_counts: attachmentCounts,
+      attachment_counts: attachmentCounts, comment_counts: commentCounts,
       role: c.role, me: c.user.id, read_only: isReadOnly(c.org) || !!p.archived,
       filters: filters ? JSON.parse(filters.data) : null,
     };
@@ -1242,6 +1245,47 @@ export function createApp(opts: AppOptions = {}) {
     if (!canDelete(c, c.row.author_id)) fail(403, 'Vous ne pouvez supprimer que les décisions que vous avez notées.');
     await run('UPDATE decisions SET deleted_at = ? WHERE id = ?', now(), c.row.id);
     broadcast(c.project.id, { type: 'changed', by: c.user.id, what: 'decisions' });
+    return { ok: true };
+  });
+
+  // ===================================================================
+  // COMMENTAIRES SUR UN TICKET
+  // Tout membre (hors lecture seule) commente ; l'auteur modifie les siens ; l'auteur ou un admin supprime.
+  // ===================================================================
+  const MAX_COMMENT = 5000;
+  const commentBody = (b: unknown): string => {
+    const text = String(b ?? '').replace(/\r\n/g, '\n').trim();
+    if (!text) fail(400, 'Le commentaire est vide.');
+    if (text.length > MAX_COMMENT) fail(400, `Le commentaire ne doit pas dépasser ${MAX_COMMENT} caractères.`);
+    return text;
+  };
+  router.add('GET', '/api/tickets/:id/comments', async (ctx) => {
+    const c = await requireChild<TicketRow>(ctx, 'tickets', ctx.params.id);
+    const rows = await all<CommentRow & { author_name: string | null }>(
+      'SELECT cm.*, u.name AS author_name FROM comments cm LEFT JOIN users u ON u.id = cm.author_id WHERE cm.ticket_id = ? AND cm.org_id = ? ORDER BY cm.created_at, cm.id',
+      c.row.id, c.project.org_id);
+    return { comments: rows.map((r) => ({ ...r, can_edit: r.author_id === c.user.id, can_delete: r.author_id === c.user.id || c.isAdmin })) };
+  });
+  router.add('POST', '/api/tickets/:id/comments', async (ctx) => {
+    const c = await requireChild<TicketRow>(ctx, 'tickets', ctx.params.id, { write: true });
+    if (c.row.deleted_at) fail(404, 'Ticket supprimé.');
+    const r = await run('INSERT INTO comments (org_id, project_id, ticket_id, author_id, body) VALUES (?,?,?,?,?)',
+      c.project.org_id, c.project.id, c.row.id, c.user.id, commentBody(ctx.body.body));
+    broadcast(c.project.id, { type: 'changed', by: c.user.id, ticket: c.row.id });
+    return { id: r.lastInsertRowid };
+  });
+  router.add('PATCH', '/api/comments/:id', async (ctx) => {
+    const c = await requireChild<CommentRow>(ctx, 'comments', ctx.params.id, { write: true });
+    if (c.row.author_id !== c.user.id) fail(403, 'Vous ne pouvez modifier que vos propres commentaires.');
+    await run('UPDATE comments SET body = ?, updated_at = now() WHERE id = ?', commentBody(ctx.body.body), c.row.id);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id, ticket: c.row.ticket_id });
+    return { ok: true };
+  });
+  router.add('DELETE', '/api/comments/:id', async (ctx) => {
+    const c = await requireChild<CommentRow>(ctx, 'comments', ctx.params.id, { write: true });
+    if (c.row.author_id !== c.user.id && !c.isAdmin) fail(403, 'Vous ne pouvez supprimer que vos propres commentaires.');
+    await run('DELETE FROM comments WHERE id = ?', c.row.id);
+    broadcast(c.project.id, { type: 'changed', by: c.user.id, ticket: c.row.ticket_id });
     return { ok: true };
   });
 

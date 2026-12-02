@@ -462,3 +462,33 @@ test('Production : contrôle de santé et bêta gratuite (pas de paiement simul�
     assert.equal(sub.status, 503, 'aucun paiement simulé en bêta');
   } finally { await new Promise<void>((r) => beta.server.close(() => r())); }
 });
+
+test('Commentaires : ajout, lecture, modification par l\'auteur, suppression (auteur ou admin), isolation', async () => {
+  const board = (await collab.call('GET', `/api/projects/${projectId}`)).data;
+  const t = board.tickets[0];
+  assert.equal((await collab.call('POST', `/api/tickets/${t.id}/comments`, { body: '   ' })).status, 400, 'commentaire vide refusé');
+  const c1 = await collab.call('POST', `/api/tickets/${t.id}/comments`, { body: 'Je prends ce ticket.\nRetour demain.' });
+  assert.equal(c1.status, 200);
+  const c2 = await admin.call('POST', `/api/tickets/${t.id}/comments`, { body: 'OK pour moi' }); // (Léo a quitté l'équipe au test P4)
+  const list = (await admin.call('GET', `/api/tickets/${t.id}/comments`)).data.comments;
+  assert.equal(list.length, 2);
+  assert.equal(list[0].body, 'Je prends ce ticket.\nRetour demain.', 'retours à la ligne conservés, ordre chronologique');
+  assert.equal(list[0].author_name, 'Souad');
+  assert.equal(list[0].can_edit, false, "l'admin ne modifie pas le commentaire d'un autre");
+  assert.equal(list[0].can_delete, true, "l'admin peut le supprimer");
+  assert.equal((await admin.call('PATCH', `/api/comments/${c1.data.id}`, { body: 'pirate' })).status, 403, "seul l'auteur modifie");
+  assert.equal((await collab.call('PATCH', `/api/comments/${c2.data.id}`, { body: 'pirate' })).status, 403);
+  assert.equal((await collab.call('DELETE', `/api/comments/${c2.data.id}`)).status, 403, "un collaborateur ne supprime pas le commentaire d'un autre");
+  assert.equal((await collab.call('PATCH', `/api/comments/${c1.data.id}`, { body: 'Je prends ce ticket.' })).status, 200);
+  const edited = (await collab.call('GET', `/api/tickets/${t.id}/comments`)).data.comments[0];
+  assert.equal(edited.body, 'Je prends ce ticket.'); assert.ok(edited.updated_at, 'marqué comme modifié');
+  assert.equal((await admin.call('GET', `/api/projects/${projectId}`)).data.comment_counts[t.id], 2, 'compteur affiché sur la carte');
+  // Une autre organisation ne voit ni ne touche rien.
+  const other = await signupVerified('Curieux', 'curieux@ailleurs.fr');
+  await other.call('POST', '/api/orgs', { name: 'Ailleurs' });
+  for (const [m, p, b] of [['GET', `/api/tickets/${t.id}/comments`], ['POST', `/api/tickets/${t.id}/comments`, { body: 'x' }], ['PATCH', `/api/comments/${c1.data.id}`, { body: 'x' }], ['DELETE', `/api/comments/${c1.data.id}`]] as [string, string, unknown?][]) {
+    assert.ok([403, 404].includes((await other.call(m, p, b)).status), `${m} ${p}`);
+  }
+  assert.equal((await admin.call('DELETE', `/api/comments/${c1.data.id}`)).status, 200, "l'admin supprime");
+  assert.equal((await admin.call('GET', `/api/tickets/${t.id}/comments`)).data.comments.length, 1);
+});

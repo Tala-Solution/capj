@@ -54,11 +54,17 @@ export interface Board {
   columns: Column[]; tickets: Ticket[]; members: Member[]; domains: Domain[]; types: TicketType[];
   wip: { per_person: Record<string, number>; limit: number };
   attachment_counts: Record<string, number>; // pièces jointes par ticket (hors images collées)
+  comment_counts: Record<string, number>; // commentaires par ticket
   role: Role; me: number; read_only: boolean; filters: Partial<Filters> | null;
 }
 export interface Attachment {
   id: number; ticket_id: number; name: string; mime: string; size: number; is_image: boolean; inline: boolean;
   author_id: number | null; author_name: string | null; created_at: string; url: string;
+}
+// Commentaire sur un ticket (droits calculés par le serveur).
+export interface TicketComment {
+  id: number; ticket_id: number; author_id: number | null; author_name: string | null; body: string;
+  created_at: string; updated_at: string | null; can_edit: boolean; can_delete: boolean;
 }
 export interface HistoryEntry { id: number; field: string; old_value: string | null; new_value: string | null; at: string; user_name: string | null }
 export interface Decision {
