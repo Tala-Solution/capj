@@ -14,7 +14,8 @@ export interface LoginAttemptRow { email: string; failures: number; locked_until
 export interface ResetTokenRow { token: string; user_id: number; expires_at: number; used: number }
 export interface OrgRow {
   id: number; name: string; logo: string | null; plan: PlanKey; billing_cycle: Cycle;
-  sub_status: 'trial' | 'active'; trial_ends_at: number; created_at: string;
+  sub_status: 'trial' | 'active' | 'ended'; trial_ends_at: number; created_at: string;
+  period_end: number | null; cancel_at_period_end: number; renewal_notice_for: number | null;
 }
 export interface MemberRow { org_id: number; user_id: number; role: Role; joined_at: string; last_access: string | null }
 export interface InvitationRow {

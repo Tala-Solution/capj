@@ -27,13 +27,15 @@ const ETAPES = [
 const SANS = ['Pas de diagramme de Gantt', 'Pas de saisie du temps passé', 'Pas de workflow à configurer', 'Pas de champs personnalisés à l\'infini', 'Pas de langage de requête', 'Pas de prix par utilisateur'];
 // Prix validés le 3 décembre 2026 (HT, par mois, par organisation).
 const OFFRES = [
-  { nom: 'Démarrage', prix: '19 €', membres: 'Jusqu\'à 5 membres', projets: '3 projets actifs' },
-  { nom: 'Équipe', prix: '39 €', membres: 'Jusqu\'à 15 membres', projets: 'Projets illimités', vedette: true },
-  { nom: 'Structure', prix: '79 €', membres: 'Jusqu\'à 30 membres', projets: 'Projets illimités' },
+  { nom: 'Démarrage', prix: '19 €', annuel: '190 €', membres: 'Jusqu\'à 5 membres', projets: '3 projets actifs' },
+  { nom: 'Équipe', prix: '39 €', annuel: '390 €', membres: 'Jusqu\'à 15 membres', projets: 'Projets illimités', vedette: true },
+  { nom: 'Structure', prix: '79 €', annuel: '790 €', membres: 'Jusqu\'à 30 membres', projets: 'Projets illimités' },
 ];
 const FAQ = [
   ['Pour quels projets ?', 'Tout projet qui a une date : un logiciel ou un site, le lancement d\'un produit, un événement, une campagne, un déménagement. Chaque projet a ses propres colonnes, domaines et types de tickets.'],
   ['CapJ remplace-t-il les gros outils de gestion de projet ?', 'Pas pour tout le monde. Si vous avez besoin de workflows sur mesure et de centaines d\'utilisateurs, ils restent faits pour vous. CapJ est fait pour les équipes de 2 à 30 personnes qui veulent livrer à l\'heure sans paramétrage.'],
+  ['Puis-je résilier à tout moment ?', 'Oui. En paiement mensuel, il n\'y a aucun engagement : vous résiliez en un clic depuis la page Abonnement, sans frais. L\'abonnement reste actif jusqu\'à la fin du mois déjà payé.'],
+  ['Comment fonctionne le paiement annuel ?', 'Vous payez 10 mois pour 12, d\'avance. L\'année en cours n\'est pas remboursable, mais vous gardez l\'accès jusqu\'à son terme. L\'abonnement se renouvelle automatiquement : nous vous prévenons par e-mail 45 jours avant l\'échéance, et vous pouvez vous y opposer jusqu\'à la veille, sans frais.'],
   ['Pouvons-nous récupérer nos données ?', 'Oui. Un admin peut exporter à tout moment toutes les données de son organisation.'],
   ['Que se passe-t-il à la fin de l\'essai ?', 'Sans abonnement, votre espace passe en lecture seule et vos données sont conservées 90 jours.'],
   ['Des freelances peuvent-ils participer ?', 'Oui : invitez-les par e-mail comme collaborateurs. Ils comptent dans le nombre de membres de votre offre.'],
@@ -140,17 +142,41 @@ export function Landing() {
         <div className="v-large v-section">
           <div className="v-texte">
             <h2 className="v-h2">Un prix par équipe, pas par personne.</h2>
-            <p>Votre équipe grandit, votre facture ne change pas à chaque arrivée. 30 jours d'essai gratuit, 2 mois offerts en paiement annuel. Prix hors taxes, par mois.</p>
+            <p>Votre équipe grandit, votre facture ne change pas à chaque arrivée. 30 jours d'essai gratuit, puis paiement mensuel sans engagement, ou annuel avec 2 mois offerts. Prix hors taxes.</p>
           </div>
           <div className="v-offres">
             {OFFRES.map((o) => (
               <div key={o.nom} className={`v-offre${o.vedette ? ' vedette' : ''}`}>
                 <div className="row"><h3>{o.nom}</h3>{o.vedette && <span className="v-badge v-badge-petit">Le plus choisi</span>}</div>
                 <div className="v-prix">{o.prix}<span> HT / mois</span></div>
+                <p className="v-annuel">ou {o.annuel} HT / an (2 mois offerts)</p>
                 <p>{o.membres}<br />{o.projets}</p>
                 <Essai />
               </div>
             ))}
+          </div>
+          <div className="v-conditions">
+            <div>
+              <h3>Mensuel : sans engagement</h3>
+              <ul>
+                <li>Résiliable à tout moment, en un clic, sans frais.</li>
+                <li>La résiliation prend effet à la fin du mois déjà payé.</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Annuel : 2 mois offerts</h3>
+              <ul>
+                <li>Payé d'avance ; l'année en cours n'est pas remboursable, l'accès reste ouvert jusqu'à son terme.</li>
+                <li>Renouvelé automatiquement : un e-mail vous prévient 45 jours avant l'échéance, et vous pouvez vous y opposer jusqu'à la veille.</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Dans tous les cas</h3>
+              <ul>
+                <li>Changement d'offre immédiat, à tout moment.</li>
+                <li>Sans abonnement, vos données restent consultables et conservées 90 jours.</li>
+              </ul>
+            </div>
           </div>
         </div>
       </section>

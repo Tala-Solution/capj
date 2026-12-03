@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS orgs (
   logo TEXT,
   plan TEXT NOT NULL DEFAULT 'essai',           -- essai | demarrage | equipe | structure
   billing_cycle TEXT NOT NULL DEFAULT 'mensuel',
-  sub_status TEXT NOT NULL DEFAULT 'trial',     -- trial | active
+  sub_status TEXT NOT NULL DEFAULT 'trial',     -- trial | active | ended (résilié, échéance passée)
   trial_ends_at BIGINT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -261,3 +261,10 @@ CREATE TABLE IF NOT EXISTS comments (
   updated_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_comments_ticket ON comments(ticket_id, org_id);
+
+-- Abonnement (règles du 3 décembre 2026) : mensuel sans engagement, annuel payé d'avance.
+-- period_end : fin de la période payée (ms). cancel_at_period_end : résiliation demandée, effective à l'échéance.
+-- renewal_notice_for : échéance pour laquelle le rappel avant renouvellement annuel a été envoyé.
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS period_end BIGINT;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS cancel_at_period_end INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS renewal_notice_for BIGINT;

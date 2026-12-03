@@ -11,6 +11,19 @@ export const PLANS: Record<PlanKey, Plan> = {
 };
 export const TRIAL_DAYS = 30;
 export const READONLY_RETENTION_DAYS = 90;
+// Rappel avant le renouvellement d'un abonnement annuel : entre 3 mois et 1 mois avant l'échéance
+// (information sur la reconduction tacite, art. L215-1 et L215-3 du code de la consommation).
+export const RENEWAL_NOTICE_DAYS = 45;
+
+// Fin d'une période d'abonnement : même jour le mois (ou l'année) suivant, borné au dernier jour du mois.
+export function addPeriod(fromMs: number, cycle: Cycle): number {
+  const d = new Date(fromMs);
+  const months = cycle === 'annuel' ? 12 : 1;
+  const target = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1, d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(d.getUTCDate(), lastDay));
+  return target.getTime();
+}
 export const isPlanKey = (k: unknown): k is PlanKey => typeof k === 'string' && k in PLANS;
 
 // Prix annuel : 2 mois offerts.

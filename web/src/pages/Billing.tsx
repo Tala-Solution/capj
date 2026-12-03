@@ -1,4 +1,6 @@
 // Abonnement (réservé aux admins) : offres, rythme mensuel / annuel, paiement de démonstration, factures.
+// Règles : mensuel sans engagement (résiliable à tout moment, effet à l'échéance), annuel payé d'avance (2 mois offerts),
+// renouvellement automatique avec un e-mail de rappel avant l'échéance d'un abonnement annuel.
 import { useState } from 'react';
 import { api } from '../api';
 import { ApiErrorPage, Layout } from '../Layout';
@@ -7,7 +9,7 @@ import { Button, Field, Form, Loading, Modal, Pastille, useLoad, useToast, val }
 import { fmtDate, fmtTs } from '../util';
 
 export function BillingPage() {
-  const { toast } = useToast();
+  const { toast, showError } = useToast();
   const { data: b, error, reload } = useLoad(() => api<Billing>('GET', '/api/org/billing'), []);
   const [cycle, setCycle] = useState<'mensuel' | 'annuel' | null>(null);
   const [paying, setPaying] = useState<BillingPlan | null>(null);
@@ -21,9 +23,27 @@ export function BillingPage() {
       <div className="stack">
         <div><Pastille>Votre offre</Pastille><h1>Abonnement</h1></div>
         {b.paiement === 'beta' && <div className="notice"><b>Bêta gratuite.</b> CapJ est gratuit pendant la bêta, avec les limites de l'offre Équipe (15 membres, projets illimités). Le paiement en ligne arrivera plus tard : les prix ci-dessous sont indicatifs.</div>}
-        {b.paiement === 'beta' ? null : b.read_only ? <div className="banner-warn">Essai terminé : lecture seule. Données conservées jusqu'au {fmtTs(b.purge_at ?? Date.now())}.</div>
-          : b.sub_status === 'trial' ? <div className="notice">Essai gratuit jusqu'au {fmtTs(b.trial_ends_at)} (5 membres, 1 projet).</div>
-            : <div className="notice">Offre active : {currentLabel} ({b.billing_cycle}).</div>}
+        {b.paiement === 'beta' ? null : b.read_only ? (
+          <div className="banner-warn">{b.sub_status === 'ended' ? 'Abonnement terminé' : 'Essai terminé'} : lecture seule. Données conservées jusqu'au {fmtTs(b.purge_at ?? Date.now())}.</div>
+        ) : b.sub_status === 'trial' ? <div className="notice">Essai gratuit jusqu'au {fmtTs(b.trial_ends_at)} (5 membres, 1 projet).</div>
+          : (
+            <div className="notice stack" style={{ gap: 8 }}>
+              <span>Offre active : <b>{currentLabel}</b> ({b.billing_cycle}).{' '}
+                {b.period_end && (b.cancel_at_period_end
+                  ? <>Résiliation prise en compte : accès complet jusqu'au <b>{fmtTs(b.period_end)}</b>, puis lecture seule.</>
+                  : <>Prochain renouvellement automatique le <b>{fmtTs(b.period_end)}</b>.</>)}
+              </span>
+              <span className="row">
+                {b.cancel_at_period_end
+                  ? <Button small onClick={async () => { try { await api('POST', '/api/org/billing/resume'); toast('Résiliation annulée.'); reload(); } catch (e) { showError(e); } }}>Annuler la résiliation</Button>
+                  : <Button small danger onClick={async () => {
+                    if (!confirm(`Résilier l'abonnement ? Il reste actif jusqu'au ${b.period_end ? fmtTs(b.period_end) : 'terme de la période payée'}, sans frais ni remboursement de la période en cours.`)) return;
+                    try { await api('POST', '/api/org/billing/cancel'); toast('Résiliation enregistrée.'); reload(); } catch (e) { showError(e); }
+                  }}>Résilier</Button>}
+              </span>
+            </div>
+          )}
+        <p className="small muted">Mensuel : sans engagement, résiliable à tout moment, effet à la fin du mois payé. Annuel : payé d'avance avec 2 mois offerts, non remboursable en cours d'année ; renouvelé automatiquement, avec un e-mail de rappel 45 jours avant l'échéance. Changement d'offre immédiat.</p>
         <p className="small muted">Utilisation : {b.usage.members} membres, {b.usage.pending} invitation(s) en attente, {b.usage.projects} projet(s) actif(s). Un projet archivé ne compte pas.</p>
         <div className="row" role="group" aria-label="Rythme de paiement">
           {(['mensuel', 'annuel'] as const).map((k) => (

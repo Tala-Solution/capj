@@ -572,6 +572,12 @@ button.lien.lien-danger { color: var(--danger); }
 .v-prix span { font-size: .875rem; font-weight: 500; color: var(--v-gris); letter-spacing: 0; }
 .v-offre p { margin: 0; color: var(--v-gris); line-height: 1.6; }
 .v-offre .v-btn { margin-top: auto; align-self: flex-start; }
+.v-offre .v-annuel { margin: -8px 0 0; font-size: .875rem; color: #697386; }
+/* Conditions d'engagement, sous les offres */
+.v-conditions { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; padding-top: 8px; border-top: 1px solid #E3E8EE; }
+.v-conditions > div { padding-top: 20px; }
+.v-conditions h3 { margin: 0 0 10px; font-size: 1.0625rem; font-weight: 700; }
+.v-conditions ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: .9375rem; line-height: 1.55; color: var(--v-gris); }
 .v-faq { padding: 20px 0; border-bottom: 1px solid #E3E8EE; }
 .v-faq summary { font-size: 1.125rem; font-weight: 700; cursor: pointer; }
 .v-faq p { margin: 12px 0 0; line-height: 1.6; color: var(--v-gris); }

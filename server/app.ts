@@ -165,7 +165,9 @@ export function createApp(opts: AppOptions = {}) {
   }
   function requireAdmin<C extends OrgCtx>(c: C): C { if (!c.isAdmin) fail(403, 'Action réservée aux admins.'); return c; }
   // Bêta gratuite : jamais de lecture seule pour cause d'essai terminé.
-  function isReadOnly(org: OrgRow): boolean { return !beta && org.sub_status === 'trial' && now() > org.trial_ends_at; }
+  // Lecture seule : essai terminé sans abonnement, ou abonnement résilié arrivé à échéance.
+  function isReadOnly(org: OrgRow): boolean { return !beta && ((org.sub_status === 'trial' && now() > org.trial_ends_at) || org.sub_status === 'ended'); }
+  const readOnlySince = (org: OrgRow) => (org.sub_status === 'ended' ? org.period_end ?? now() : org.trial_ends_at);
   // Limites de l'offre ; pendant la bêta gratuite, une organisation à l'essai a celles de l'offre Équipe.
   function limitsOf(org: OrgRow): D.Plan { return beta && org.plan === 'essai' ? { ...D.PLANS.equipe, label: 'Bêta' } : D.PLANS[org.plan]; }
   function requireWritable<C extends OrgCtx>(c: C): C {
@@ -519,7 +521,8 @@ export function createApp(opts: AppOptions = {}) {
     const plans = Object.entries(D.PLANS).filter(([k]) => k !== 'essai').map(([k]) => ({ key: k, ...planInfo(k as PlanKey), annual: D.planPrice(k as PlanKey, 'annuel') }));
     return {
       plan: c.org.plan, billing_cycle: c.org.billing_cycle, sub_status: c.org.sub_status, trial_ends_at: c.org.trial_ends_at, read_only: isReadOnly(c.org),
-      purge_at: isReadOnly(c.org) ? c.org.trial_ends_at + D.READONLY_RETENTION_DAYS * DAY : null,
+      purge_at: isReadOnly(c.org) ? readOnlySince(c.org) + D.READONLY_RETENTION_DAYS * DAY : null,
+      period_end: c.org.period_end, cancel_at_period_end: !!c.org.cancel_at_period_end,
       plans, usage: await orgUsage(c.org.id), paiement,
       invoices: await all('SELECT id, number, plan, cycle, amount_ht, created_at FROM invoices WHERE org_id = ? ORDER BY id DESC', c.org.id),
     };
@@ -541,10 +544,26 @@ export function createApp(opts: AppOptions = {}) {
     if (digits !== '4242424242424242') fail(400, 'Mode démonstration : utilisez la carte de test 4242 4242 4242 4242.');
     const amount = D.planPrice(plan, cycle);
     await tx(async () => {
-      await run("UPDATE orgs SET plan = ?, billing_cycle = ?, sub_status = 'active' WHERE id = ?", plan, cycle, c.org.id);
+      // Une nouvelle période commence (changement d'offre immédiat) ; une résiliation en cours est annulée.
+      await run("UPDATE orgs SET plan = ?, billing_cycle = ?, sub_status = 'active', period_end = ?, cancel_at_period_end = 0, renewal_notice_for = NULL WHERE id = ?",
+        plan, cycle, D.addPeriod(now(), cycle), c.org.id);
       const n = (await count('SELECT COUNT(*) n FROM invoices')) + 1;
       await run('INSERT INTO invoices (org_id, number, plan, cycle, amount_ht) VALUES (?,?,?,?,?)', c.org.id, `F${new Date(now()).getFullYear()}-${String(n).padStart(5, '0')}`, plan, cycle, amount);
     });
+    return { ok: true };
+  });
+
+  // Résiliation : sans frais, effective à la fin de la période déjà payée (pas de remboursement au prorata).
+  router.add('POST', '/api/org/billing/cancel', async (ctx) => {
+    const c = requireAdmin(await requireOrg(ctx));
+    if (c.org.sub_status !== 'active' || !c.org.period_end) fail(409, "Aucun abonnement en cours à résilier.");
+    await run('UPDATE orgs SET cancel_at_period_end = 1 WHERE id = ?', c.org.id);
+    return { ok: true, effective_at: c.org.period_end };
+  });
+  router.add('POST', '/api/org/billing/resume', async (ctx) => {
+    const c = requireAdmin(await requireOrg(ctx));
+    if (c.org.sub_status !== 'active') fail(409, "Aucun abonnement en cours.");
+    await run('UPDATE orgs SET cancel_at_period_end = 0 WHERE id = ?', c.org.id);
     return { ok: true };
   });
 
@@ -1340,6 +1359,51 @@ export function createApp(opts: AppOptions = {}) {
   }
 
   // ===================================================================
+  // ABONNEMENTS : échéances et rappel avant renouvellement annuel (tâche quotidienne)
+  // ===================================================================
+  const frDate = (ms: number) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(ms));
+  async function billingJobs(): Promise<{ notices: number; renewed: number; ended: number }> {
+    const out = { notices: 0, renewed: 0, ended: 0 };
+    // 1. Échéances passées : fin de l'abonnement si résilié, sinon renouvellement (paiement simulé : à brancher sur Stripe).
+    for (const o of await all<OrgRow>("SELECT * FROM orgs WHERE sub_status = 'active' AND period_end IS NOT NULL AND period_end <= ?", now())) {
+      if (o.cancel_at_period_end) {
+        await run("UPDATE orgs SET sub_status = 'ended' WHERE id = ?", o.id);
+        out.ended++;
+        continue;
+      }
+      await tx(async () => {
+        await run('UPDATE orgs SET period_end = ?, renewal_notice_for = NULL WHERE id = ?', D.addPeriod(o.period_end!, o.billing_cycle), o.id);
+        const n = (await count('SELECT COUNT(*) n FROM invoices')) + 1;
+        await run('INSERT INTO invoices (org_id, number, plan, cycle, amount_ht) VALUES (?,?,?,?,?)', o.id, `F${new Date(now()).getFullYear()}-${String(n).padStart(5, '0')}`, o.plan, o.billing_cycle, D.planPrice(o.plan, o.billing_cycle));
+      });
+      out.renewed++;
+    }
+    // 2. Rappel avant le renouvellement d'un abonnement annuel, une seule fois par échéance, à tous les admins.
+    const soon = now() + D.RENEWAL_NOTICE_DAYS * DAY;
+    const due = await all<OrgRow>(`SELECT * FROM orgs WHERE sub_status = 'active' AND billing_cycle = 'annuel' AND cancel_at_period_end = 0
+      AND period_end IS NOT NULL AND period_end <= ? AND renewal_notice_for IS DISTINCT FROM period_end`, soon);
+    for (const o of due) {
+      const end = o.period_end!;
+      const amount = D.planPrice(o.plan, 'annuel');
+      const admins = await all<{ email: string; name: string }>("SELECT u.email, u.name FROM users u JOIN members m ON m.user_id = u.id WHERE m.org_id = ? AND m.role = 'admin'", o.id);
+      for (const a of admins) {
+        await sendMail(a.email, `CapJ : votre abonnement annuel sera renouvelé le ${frDate(end)}`,
+          `Bonjour ${a.name},\n\nL'abonnement annuel CapJ de « ${o.name} » (offre ${D.PLANS[o.plan].label}, ${amount} € HT par an) `
+          + `sera renouvelé automatiquement le ${frDate(end)}.\n\n`
+          + `============================================================\n`
+          + `  VOUS POUVEZ VOUS OPPOSER À CE RENOUVELLEMENT\n`
+          + `  jusqu'au ${frDate(end - DAY)} inclus, sans frais.\n`
+          + `============================================================\n\n`
+          + `Pour ne pas renouveler, ou passer au paiement mensuel sans engagement : ${baseUrl}/abonnement\n\n`
+          + `Si vous ne faites rien, l'abonnement continue pour un an et vous recevrez la facture correspondante.\n\nL'équipe CapJ`);
+      }
+      await run('UPDATE orgs SET renewal_notice_for = ? WHERE id = ?', end, o.id);
+      out.notices++;
+    }
+    return out;
+  }
+
+  // ===================================================================
   // RETOURS UTILISATEURS
   // Tout utilisateur connecté peut envoyer un retour et suivre les siens.
   // La vue de tous les retours est réservée à l'équipe produit (ADMIN_PRODUIT_EMAILS dans .env).
@@ -1413,6 +1477,13 @@ export function createApp(opts: AppOptions = {}) {
     router.add('GET', '/api/dev/mails', async () => ({ mails: await all('SELECT * FROM mails ORDER BY id DESC LIMIT 50') }));
     router.add('POST', '/api/dev/expire-trial', async (ctx) => { const c = await requireOrg(ctx); await run('UPDATE orgs SET trial_ends_at = ? WHERE id = ?', now() - 1000, c.org.id); return { ok: true }; });
     router.add('POST', '/api/dev/daily-digest', async () => ({ sent: await dailyDigest() }));
+    router.add('POST', '/api/dev/billing-jobs', async () => billingJobs());
+    // Rapproche l'échéance de l'abonnement de l'organisation courante (tests du rappel et de la résiliation).
+    router.add('POST', '/api/dev/period-end', async (ctx) => {
+      const c = await requireOrg(ctx);
+      await run('UPDATE orgs SET period_end = ? WHERE id = ?', now() + Number(ctx.body.days ?? 0) * DAY, c.org.id);
+      return { ok: true };
+    });
     // Diagnostic de l'envoi réel : connexion au serveur SMTP, puis envoi d'un e-mail de test, en attendant le résultat.
     router.add('POST', '/api/dev/smtp-test', async (ctx) => {
       const user = requireUser(ctx);
@@ -1473,11 +1544,14 @@ export function createApp(opts: AppOptions = {}) {
     one<{ day: string }>("INSERT INTO job_runs (name, day) VALUES ('resume-quotidien', ?) ON CONFLICT DO NOTHING RETURNING day", D.todayIso(new Date(now())))
       .then((r) => (r ? dailyDigest().then((n) => console.log(`📨 Résumé quotidien : ${n} e-mail(s).`)) : undefined))
       .catch((e) => console.error('Résumé quotidien :', e));
+    one<{ day: string }>("INSERT INTO job_runs (name, day) VALUES ('abonnements', ?) ON CONFLICT DO NOTHING RETURNING day", D.todayIso(new Date(now())))
+      .then((r) => (r ? billingJobs().then((n) => console.log(`💳 Abonnements : ${n.notices} rappel(s), ${n.renewed} renouvellement(s), ${n.ended} fin(s).`)) : undefined))
+      .catch((e) => console.error('Abonnements :', e));
   }, 10 * 60 * 1000) : null;
   jobTimer?.unref();
   server.on('close', () => { clearInterval(timer); if (jobTimer) clearInterval(jobTimer); for (const set of streams.values()) for (const c of set) c.res.end(); db.close().catch(() => {}); });
 
-  return { server, db, mailer, purgeTrash, dailyDigest };
+  return { server, db, mailer, purgeTrash, dailyDigest, billingJobs };
 }
 
 // Lancement direct : « node server/app.ts » (Node exécute le TypeScript sans compilation).

@@ -375,6 +375,50 @@ test('Fin d\'essai : lecture seule avec carte de test', async () => {
   assert.equal((await c.call('POST', `/api/projects/${p.data.id}/tickets`, { title: 'x' })).status, 200);
 });
 
+test('Abonnement : mensuel résiliable à l\'échéance, rappel avant renouvellement annuel', async () => {
+  const c = await signupVerified('Léa', 'lea@studio.fr');
+  await c.call('POST', '/api/orgs', { name: 'Studio' });
+  // Mensuel : résiliation sans frais, effective à la fin de la période payée.
+  assert.equal((await c.call('POST', '/api/org/billing/subscribe', { plan: 'equipe', cycle: 'mensuel', card: '4242424242424242' })).status, 200);
+  let b = (await c.call('GET', '/api/org/billing')).data;
+  assert.ok(b.period_end > Date.now() + 27 * 86400000 && b.period_end < Date.now() + 32 * 86400000, 'échéance dans un mois');
+  assert.equal(b.invoices[0].amount_ht, 39);
+  assert.equal((await c.call('POST', '/api/org/billing/cancel')).status, 200);
+  b = (await c.call('GET', '/api/org/billing')).data;
+  assert.equal(b.cancel_at_period_end, true);
+  assert.equal(b.read_only, false, 'accès complet jusqu\'à l\'échéance');
+  assert.equal((await c.call('POST', '/api/org/billing/resume')).status, 200);
+  assert.equal((await c.call('POST', '/api/org/billing/cancel')).status, 200);
+  await c.call('POST', '/api/dev/period-end', { days: -1 });
+  await c.call('POST', '/api/dev/billing-jobs');
+  b = (await c.call('GET', '/api/org/billing')).data;
+  assert.equal(b.sub_status, 'ended');
+  assert.equal(b.read_only, true, 'lecture seule après l\'échéance');
+  // Annuel : renouvellement automatique, rappel une seule fois par échéance, 45 jours avant.
+  assert.equal((await c.call('POST', '/api/org/billing/subscribe', { plan: 'structure', cycle: 'annuel', card: '4242424242424242' })).status, 200);
+  b = (await c.call('GET', '/api/org/billing')).data;
+  assert.equal(b.read_only, false);
+  assert.equal(b.invoices[0].amount_ht, 790, 'annuel = 10 mois');
+  const notices = async () => (await c.call('GET', '/api/dev/mails')).data.mails
+    .filter((m: Json) => m.to_email === 'lea@studio.fr' && /sera renouvelé/.test(m.subject));
+  await c.call('POST', '/api/dev/billing-jobs');
+  assert.equal((await notices()).length, 0, 'pas de rappel à un an de l\'échéance');
+  await c.call('POST', '/api/dev/period-end', { days: 40 });
+  await c.call('POST', '/api/dev/billing-jobs');
+  await c.call('POST', '/api/dev/billing-jobs');
+  const sent = await notices();
+  assert.equal(sent.length, 1, 'un seul rappel par échéance');
+  assert.match(sent[0].body, /VOUS POUVEZ VOUS OPPOSER À CE RENOUVELLEMENT/);
+  // Échéance passée sans résiliation : nouvelle facture et nouvelle période d'un an.
+  await c.call('POST', '/api/dev/period-end', { days: -1 });
+  await c.call('POST', '/api/dev/billing-jobs');
+  b = (await c.call('GET', '/api/org/billing')).data;
+  assert.equal(b.sub_status, 'active');
+  assert.equal(b.invoices.length, 3);
+  assert.ok(b.period_end > Date.now() + 360 * 86400000);
+  assert.equal((await collab.call('POST', '/api/org/billing/cancel')).status, 403, 'résiliation réservée aux admins');
+});
+
 test('Limite de membres de l\'offre : invitation bloquée avec message', async () => {
   const c = await signupVerified('Paul', 'paul@agence.fr');
   await c.call('POST', '/api/orgs', { name: 'Agence' });
