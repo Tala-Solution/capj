@@ -16,6 +16,7 @@ export interface OrgRow {
   id: number; name: string; logo: string | null; plan: PlanKey; billing_cycle: Cycle;
   sub_status: 'trial' | 'active' | 'ended'; trial_ends_at: number; created_at: string;
   period_end: number | null; cancel_at_period_end: number; renewal_notice_for: number | null;
+  stripe_customer_id: string | null; stripe_subscription_id: string | null; stripe_status: string | null;
 }
 export interface MemberRow { org_id: number; user_id: number; role: Role; joined_at: string; last_access: string | null }
 export interface InvitationRow {
@@ -62,7 +63,7 @@ export interface FeedbackRow {
   id: number; user_id: number | null; org_id: number | null; type: string; rating: number | null; message: string;
   page: string; contact_ok: number; status: string; internal_note: string; created_at: string;
 }
-export interface InvoiceRow { id: number; org_id: number; number: string; plan: PlanKey; cycle: Cycle; amount_ht: number; created_at: string }
+export interface InvoiceRow { id: number; org_id: number; number: string; plan: PlanKey; cycle: Cycle; amount_ht: number; created_at: string; pdf_url: string | null }
 
 // Corps JSON d'une requête : validé champ par champ dans chaque route.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

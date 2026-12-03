@@ -268,3 +268,20 @@ CREATE INDEX IF NOT EXISTS idx_comments_ticket ON comments(ticket_id, org_id);
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS period_end BIGINT;
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS cancel_at_period_end INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE orgs ADD COLUMN IF NOT EXISTS renewal_notice_for BIGINT;
+
+-- Paiement en ligne par Stripe (PAIEMENT=stripe) : client, abonnement et état tels que Stripe les connaît.
+-- stripe_status : active | trialing | past_due | unpaid | canceled… (affiche un avertissement en cas d'échec de paiement).
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS stripe_customer_id TEXT;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS stripe_subscription_id TEXT;
+ALTER TABLE orgs ADD COLUMN IF NOT EXISTS stripe_status TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orgs_stripe_customer ON orgs(stripe_customer_id);
+-- Factures émises par Stripe : numéro et PDF officiels de Stripe.
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS stripe_invoice_id TEXT;
+ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pdf_url TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_stripe ON invoices(stripe_invoice_id);
+-- Événements Stripe déjà traités (Stripe peut renvoyer le même webhook plusieurs fois).
+CREATE TABLE IF NOT EXISTS stripe_events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

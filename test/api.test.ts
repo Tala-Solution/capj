@@ -6,6 +6,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../server/app.ts';
 import * as D from '../server/domain.ts';
+import { signWebhook, StripeError, type StripeClient, type StripeObject } from '../server/stripe.ts';
 
 // Réponses JSON lues librement dans les tests.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -557,4 +558,95 @@ test('Commentaires : ajout, lecture, modification par l\'auteur, suppression (au
   const hist = (await admin.call('GET', `/api/tickets/${t.id}/history`)).data.entries;
   assert.ok(hist.some((e: Json) => e.field === 'commentaire' && e.new_value === 'Je prends ce ticket. Retour demain.' && e.user_name === 'Souad'), 'ajout dans l\'historique');
   assert.ok(hist.some((e: Json) => e.field === 'commentaire supprimé' && e.old_value === 'Je prends ce ticket.' && e.user_name === 'Zahir'), 'suppression dans l\'historique');
+});
+
+// Faux Stripe en mémoire : enregistre les appels et simule abonnements, prix et sessions de paiement.
+function fakeStripe() {
+  const calls: { method: string; path: string; params?: Json }[] = [];
+  const prices: StripeObject[] = [];
+  const subs: Record<string, StripeObject> = {};
+  let n = 0;
+  const client: StripeClient = {
+    async get(path, params) {
+      calls.push({ method: 'GET', path, params });
+      if (path === '/prices') return { data: prices.filter((p) => params?.lookup_keys?.includes(p.lookup_key)) };
+      if (path.startsWith('/products/')) throw new StripeError('No such product', 404);
+      if (path === '/tax_rates') return { data: [] };
+      if (path.startsWith('/checkout/sessions/')) return { id: path.split('/').pop(), status: 'complete', subscription: 'sub_1', metadata: calls.find((c) => c.path === '/checkout/sessions')!.params.metadata };
+      if (path.startsWith('/subscriptions/')) return subs[path.split('/').pop()!];
+      throw new Error(`GET ${path} non simulé`);
+    },
+    async post(path, params) {
+      calls.push({ method: 'POST', path, params });
+      if (path === '/prices') { const p = { id: `price_${++n}`, ...params }; prices.push(p); return p; }
+      if (path === '/customers') return { id: 'cus_test', ...params };
+      if (path === '/products' || path === '/tax_rates') return { id: `${path.slice(1, 4)}_${++n}`, ...params };
+      if (path === '/checkout/sessions') {
+        const price = prices.find((p) => p.id === params!.line_items[0].price)!;
+        subs.sub_1 = { id: 'sub_1', status: 'trialing', customer: 'cus_test', cancel_at_period_end: false, metadata: { org_id: String(params!.metadata.org_id) },
+          items: { data: [{ id: 'si_1', current_period_end: params!.subscription_data.trial_end, price: { id: price.id, metadata: price.metadata } }] } };
+        return { id: 'cs_test_0123456789', url: 'https://checkout.stripe.test/c/cs_test_0123456789' };
+      }
+      if (path.startsWith('/subscriptions/')) { const s = subs[path.split('/').pop()!]; Object.assign(s, { cancel_at_period_end: params!.cancel_at_period_end ?? s.cancel_at_period_end }); return s; }
+      if (path === '/billing_portal/sessions') return { url: 'https://billing.stripe.test/p/1' };
+      throw new Error(`POST ${path} non simulé`);
+    },
+    async del(path) { calls.push({ method: 'DELETE', path }); const s = subs[path.split('/').pop()!]; s.status = 'canceled'; return s; },
+  };
+  return { client, calls, subs };
+}
+
+test('Stripe : page de paiement, retour, webhooks signés (facture, échec, fin), résiliation, portail', async () => {
+  const owner = await signupVerified('Inès', 'ines@stripe.test');
+  assert.equal((await owner.call('POST', '/api/orgs', { name: 'Atelier Stripe' })).status, 200);
+  const fake = fakeStripe();
+  const secret = 'whsec_test_capj';
+  const app2 = createApp({ databaseUrl: process.env.DATABASE_URL_TEST, dev: true, quiet: true, mailer: null, paiement: 'stripe', stripe: fake.client, stripeWebhookSecret: secret, jobs: false });
+  await new Promise<void>((r) => app2.server.listen(0, r));
+  const url = `http://localhost:${(app2.server.address() as AddressInfo).port}`;
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(url + path, { method, redirect: 'manual', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'capj', cookie: owner.cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text(); let data: Json; try { data = JSON.parse(text); } catch { data = text; }
+    return { status: res.status, data, headers: res.headers };
+  };
+  const webhook = (event: Json, sig?: string) => {
+    const payload = JSON.stringify(event);
+    return fetch(url + '/api/stripe/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': sig ?? signWebhook(payload, secret) }, body: payload });
+  };
+  try {
+    // 1. Choix de l'offre Équipe mensuelle : prix créé (39 € HT, TVA en sus), essai respecté, page Stripe renvoyée.
+    const sub = await call('POST', '/api/org/billing/subscribe', { plan: 'equipe', cycle: 'mensuel' });
+    assert.equal(sub.status, 200, JSON.stringify(sub.data));
+    assert.match(sub.data.url, /^https:\/\/checkout\.stripe\.test\//);
+    const price = fake.calls.find((c) => c.method === 'POST' && c.path === '/prices')!.params;
+    assert.equal(price.unit_amount, 3900); assert.equal(price.recurring.interval, 'month'); assert.equal(price.tax_behavior, 'exclusive');
+    const session = fake.calls.find((c) => c.path === '/checkout/sessions')!.params;
+    assert.ok(session.subscription_data.trial_end > Date.now() / 1000 + 13 * 86400, 'premier prélèvement à la fin des 14 jours d\'essai');
+    assert.equal(session.subscription_data.default_tax_rates.length, 1, 'TVA appliquée');
+    // 2. Retour de la page de paiement : abonnement actif immédiatement.
+    assert.equal((await call('POST', '/api/org/billing/confirm', { session_id: 'cs_test_0123456789' })).data.ok, true);
+    let b = (await call('GET', '/api/org/billing')).data;
+    assert.equal(b.sub_status, 'active'); assert.equal(b.plan, 'equipe'); assert.equal(b.paiement, 'stripe'); assert.equal(b.can_manage_payment, true);
+    // 3. Webhooks : signature obligatoire, facture enregistrée une seule fois avec son PDF Stripe.
+    assert.equal((await webhook({ id: 'evt_x', type: 'invoice.paid' }, 't=1,v1=faux')).status, 400, 'signature invalide refusée');
+    const paid = { id: 'evt_1', type: 'invoice.paid', data: { object: { id: 'in_1', number: 'CAPJ-0001', customer: 'cus_test', subscription: 'sub_1', total: 4680, subtotal: 3900, invoice_pdf: 'https://pay.stripe.test/in_1.pdf' } } };
+    assert.equal((await webhook(paid)).status, 200);
+    assert.equal((await webhook(paid)).status, 200, 'événement rejoué : ignoré');
+    b = (await call('GET', '/api/org/billing')).data;
+    assert.equal(b.invoices.length, 1); assert.equal(b.invoices[0].amount_ht, 39); assert.equal(b.invoices[0].number, 'CAPJ-0001');
+    assert.equal((await call('GET', `/api/org/invoices/${b.invoices[0].id}`)).headers.get('location'), 'https://pay.stripe.test/in_1.pdf');
+    // 4. Échec de paiement : un e-mail aux admins.
+    assert.equal((await webhook({ id: 'evt_2', type: 'invoice.payment_failed', data: { object: { id: 'in_2', customer: 'cus_test', attempt_count: 1, amount_due: 4680 } } })).status, 200);
+    assert.match((await lastMail('ines@stripe.test')).subject, /paiement de l'abonnement .* n'est pas passé/);
+    // 5. Résiliation transmise à Stripe, puis portail client.
+    assert.equal((await call('POST', '/api/org/billing/cancel')).status, 200);
+    assert.equal(fake.subs.sub_1.cancel_at_period_end, true);
+    assert.equal((await call('GET', '/api/org/billing')).data.cancel_at_period_end, true);
+    assert.equal((await call('POST', '/api/org/billing/portal')).data.url, 'https://billing.stripe.test/p/1');
+    // 6. Fin de l'abonnement annoncée par Stripe : lecture seule.
+    Object.assign(fake.subs.sub_1, { status: 'canceled', ended_at: Math.floor(Date.now() / 1000) });
+    assert.equal((await webhook({ id: 'evt_3', type: 'customer.subscription.deleted', data: { object: { id: 'sub_1' } } })).status, 200);
+    b = (await call('GET', '/api/org/billing')).data;
+    assert.equal(b.sub_status, 'ended'); assert.equal(b.read_only, true);
+  } finally { await new Promise<void>((r) => app2.server.close(() => r())); }
 });

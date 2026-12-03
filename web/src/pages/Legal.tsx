@@ -171,7 +171,7 @@ export function Confidentialite() {
         <li><b>Données techniques :</b> date du dernier accès, et les journaux nécessaires à la sécurité et au bon fonctionnement du service.</li>
         <li><b>Retours :</b> les messages envoyés depuis la page Retours.</li>
       </ul>
-      <p>Les numéros de carte bancaire sont traités par notre prestataire de paiement et ne sont jamais conservés par CapJ.</p>
+      <p>Les numéros de carte bancaire sont saisis directement sur la page de paiement de Stripe, notre prestataire de paiement : CapJ ne les voit ni ne les conserve.</p>
       <h2>Finalités et bases légales</h2>
       <ul>
         <li>Fournir le service, gérer les comptes, les organisations et l'abonnement : exécution du contrat (article 6.1.b du RGPD).</li>
@@ -184,7 +184,7 @@ export function Confidentialite() {
       <p>Les données ne sont ni vendues, ni louées, ni utilisées à des fins publicitaires. Elles sont accessibles à l'équipe de TALA pour assurer le service, et aux membres de votre organisation selon leurs droits. Nos sous-traitants :</p>
       <ul>
         <li>Hostinger International Ltd (Chypre) : hébergement de l'application et des données, envoi des e-mails ;</li>
-        <li>notre prestataire de paiement, pour le règlement des abonnements.</li>
+        <li>Stripe Payments Europe, Ltd. (Irlande) : paiement des abonnements et émission des factures.</li>
       </ul>
       <h2>Durées de conservation</h2>
       <ul>

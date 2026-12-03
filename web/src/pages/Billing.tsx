@@ -1,7 +1,7 @@
-// Abonnement (réservé aux admins) : offres, rythme mensuel / annuel, paiement de démonstration, factures.
+// Abonnement (réservé aux admins) : offres, rythme mensuel / annuel, paiement (démonstration ou Stripe), factures.
 // Règles : mensuel sans engagement (résiliable à tout moment, effet à l'échéance), annuel payé d'avance (2 mois offerts),
 // renouvellement automatique avec un e-mail de rappel avant l'échéance d'un abonnement annuel.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { ApiErrorPage, Layout } from '../Layout';
 import type { Billing, BillingPlan } from '../types';
@@ -13,16 +13,50 @@ export function BillingPage() {
   const { data: b, error, reload } = useLoad(() => api<Billing>('GET', '/api/org/billing'), []);
   const [cycle, setCycle] = useState<'mensuel' | 'annuel' | null>(null);
   const [paying, setPaying] = useState<BillingPlan | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Retour de la page de paiement Stripe (?paiement=ok&session_id=… ou ?paiement=annule).
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const result = q.get('paiement');
+    if (!result) return;
+    window.history.replaceState(null, '', '/abonnement');
+    if (result === 'annule') { toast('Paiement annulé : rien n\'a été prélevé.'); return; }
+    const sessionId = q.get('session_id');
+    if (result === 'ok' && sessionId) {
+      api<{ ok: boolean }>('POST', '/api/org/billing/confirm', { session_id: sessionId })
+        .then((r) => { toast(r.ok ? 'Abonnement activé. Merci !' : 'Paiement en cours de validation : la page se mettra à jour sous peu.'); reload(); })
+        .catch(showError);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <ApiErrorPage error={error} />;
   if (!b) return <Layout active="abonnement"><Loading /></Layout>;
   const c = cycle ?? b.billing_cycle ?? 'mensuel';
   const currentLabel = b.plans.find((p) => p.key === b.plan)?.label;
+  const stripeMode = b.paiement === 'stripe';
+  // Stripe : nouvel abonnement → page de paiement Stripe ; abonnement en cours → changement d'offre immédiat, au prorata.
+  async function choose(p: BillingPlan) {
+    if (!stripeMode) { setPaying(p); return; }
+    if (b!.sub_status === 'active' && !confirm(`Passer à l'offre ${p.label} (${c}) ? Le changement est immédiat ; la différence est facturée ou créditée au prorata sur votre moyen de paiement.`)) return;
+    setBusy(true);
+    try {
+      const r = await api<{ ok?: boolean; url?: string }>('POST', '/api/org/billing/subscribe', { plan: p.key, cycle: c });
+      if (r.url) { window.location.href = r.url; return; }
+      toast('Offre modifiée.');
+      reload();
+    } catch (e) { showError(e); } finally { setBusy(false); }
+  }
+  async function openPortal() {
+    setBusy(true);
+    try { window.location.href = (await api<{ url: string }>('POST', '/api/org/billing/portal')).url; } catch (e) { showError(e); setBusy(false); }
+  }
 
   return (
     <Layout active="abonnement">
       <div className="stack">
         <div><Pastille>Votre offre</Pastille><h1>Abonnement</h1></div>
         {b.paiement === 'beta' && <div className="notice"><b>Accès gratuit.</b> Le paiement en ligne arrive bientôt. En attendant, votre organisation profite gratuitement des limites de l'offre Équipe (15 membres, projets illimités).</div>}
+        {b.payment_issue && <div className="banner-warn">Le dernier paiement n'est pas passé. Nous réessayons automatiquement ; mettez à jour votre moyen de paiement pour éviter l'interruption du service.{' '}
+          <Button small onClick={openPortal} disabled={busy}>Mettre à jour</Button></div>}
         {b.paiement === 'beta' ? null : b.read_only ? (
           <div className="banner-warn">{b.sub_status === 'ended' ? 'Abonnement terminé' : 'Essai terminé'} : lecture seule. Données conservées jusqu'au {fmtTs(b.purge_at ?? Date.now())}.</div>
         ) : b.sub_status === 'trial' ? <div className="notice">Essai gratuit jusqu'au {fmtTs(b.trial_ends_at)} (5 membres, 1 projet).</div>
@@ -40,6 +74,7 @@ export function BillingPage() {
                     if (!confirm(`Résilier l'abonnement ? Il reste actif jusqu'au ${b.period_end ? fmtTs(b.period_end) : 'terme de la période payée'}, sans frais ni remboursement de la période en cours.`)) return;
                     try { await api('POST', '/api/org/billing/cancel'); toast('Résiliation enregistrée.'); reload(); } catch (e) { showError(e); }
                   }}>Résilier</Button>}
+                {b.can_manage_payment && <Button small ghost onClick={openPortal} disabled={busy}>Moyen de paiement et factures</Button>}
               </span>
             </div>
           )}
@@ -59,7 +94,7 @@ export function BillingPage() {
               {c === 'annuel' && <div className="small muted">2 mois offerts</div>}
               <ul className="small"><li>{p.members} membres</li><li>{p.projects ? `${p.projects} projets actifs` : 'Projets illimités'}</li></ul>
               {b.paiement === 'beta' ? null : isCurrent ? <span className="pill accent">Offre actuelle</span>
-                : <Button primary onClick={() => setPaying(p)}>{b.sub_status === 'active' ? 'Changer pour cette offre' : 'Choisir'}</Button>}
+                : <Button primary disabled={busy} onClick={() => choose(p)}>{b.sub_status === 'active' ? 'Changer pour cette offre' : 'Choisir'}</Button>}
             </div>
           );
         })}</div>
@@ -68,7 +103,7 @@ export function BillingPage() {
           {b.invoices.length ? (
             <table className="list"><tbody>{b.invoices.map((i) => (
               <tr key={i.id}><td>{i.number}</td><td>{fmtDate(i.created_at)}</td><td>{i.amount_ht.toFixed(2)} € HT</td>
-                <td><a href={`/api/org/invoices/${i.id}`} target="_blank" rel="noopener">Télécharger</a></td></tr>
+                <td><a href={i.pdf_url ?? `/api/org/invoices/${i.id}`} target="_blank" rel="noopener">Télécharger</a></td></tr>
             ))}</tbody></table>
           ) : <p className="muted">Aucune facture pour l'instant.</p>}
         </div>

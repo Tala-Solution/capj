@@ -9,6 +9,7 @@ import { openDb, type Param } from './db.ts';
 import { createMailer, explainSmtpError, mailerDisabledReason, type Mailer } from './mailer.ts';
 import * as D from './domain.ts';
 import { fail, HttpError, Router, readJson, readRaw, parseCookies, sendJson, serveStatic, SECURITY_HEADERS } from './http.ts';
+import { createStripe, invoiceSubscription, StripeError, subPeriodEnd, verifyWebhook, type StripeClient, type StripeObject } from './stripe.ts';
 import { createFileStore, sniffImage } from './storage.ts';
 import type {
   AttachmentRow, Body, CapRow, ColumnRow, CommentRow, Ctx, DecisionRow, DomainRow, FeedbackRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
@@ -27,8 +28,11 @@ export interface AppOptions {
   feedbackEmail?: string;
   mailer?: Mailer | null; // null : aucun envoi réel (tests)
   // Paiement : « demo » = paiement simulé (carte 4242, développement) ; « beta » = bêta gratuite, sans paiement
-  // (pas de lecture seule en fin d'essai, limites de l'offre Équipe). Par défaut : demo en développement, beta en production.
-  paiement?: 'demo' | 'beta';
+  // (pas de lecture seule en fin d'essai, limites de l'offre Équipe) ; « stripe » = paiement réel par Stripe
+  // (clés STRIPE_SECRET_KEY et STRIPE_WEBHOOK_SECRET dans .env). Par défaut : demo en développement, beta en production.
+  paiement?: 'demo' | 'beta' | 'stripe';
+  stripe?: StripeClient;          // client Stripe de remplacement (tests)
+  stripeWebhookSecret?: string;   // secret de signature des webhooks (sinon STRIPE_WEBHOOK_SECRET)
   jobs?: boolean; // tâches planifiées (résumé quotidien) : actives par défaut en production
 }
 // Contexte d'une requête après vérification des droits.
@@ -62,9 +66,15 @@ export function createApp(opts: AppOptions = {}) {
   const productAdmins = (opts.productAdmins ?? String(process.env.ADMIN_PRODUIT_EMAILS || '').split(','))
     .map((e: string) => e.trim().toLowerCase()).filter(Boolean);
   const feedbackEmail = opts.feedbackEmail ?? process.env.RETOURS_EMAIL ?? '';
-  const envPaiement = process.env.PAIEMENT === 'demo' || process.env.PAIEMENT === 'beta' ? process.env.PAIEMENT : null;
-  const paiement: 'demo' | 'beta' = opts.paiement ?? envPaiement ?? (dev ? 'demo' : 'beta');
+  const envPaiement = ['demo', 'beta', 'stripe'].includes(String(process.env.PAIEMENT)) ? process.env.PAIEMENT as 'demo' | 'beta' | 'stripe' : null;
+  const paiement: 'demo' | 'beta' | 'stripe' = opts.paiement ?? envPaiement ?? (dev ? 'demo' : 'beta');
   const beta = paiement === 'beta';
+  // Stripe : seulement en mode « stripe ». Sans clé secrète, le serveur refuse de démarrer plutôt que d'encaisser à moitié.
+  const stripe: StripeClient | null = paiement !== 'stripe' ? null
+    : opts.stripe ?? (process.env.STRIPE_SECRET_KEY ? createStripe(process.env.STRIPE_SECRET_KEY) : null);
+  if (paiement === 'stripe' && !stripe) throw new Error('PAIEMENT=stripe : ajoutez STRIPE_SECRET_KEY dans le fichier .env.');
+  const stripeWebhookSecret = opts.stripeWebhookSecret ?? process.env.STRIPE_WEBHOOK_SECRET ?? '';
+  if (paiement === 'stripe' && !stripeWebhookSecret && !opts.quiet) console.warn('⚠️  STRIPE_WEBHOOK_SECRET absent : les événements Stripe (renouvellements, échecs de paiement) ne seront pas reçus.');
   const db = openDb(opts.databaseUrl || process.env.DATABASE_URL);
   // Interface React compilée par Vite (« npm run build » ou « npm run dev »).
   const publicDir = opts.publicDir || path.join(import.meta.dirname, '..', 'dist');
@@ -397,6 +407,10 @@ export function createApp(opts: AppOptions = {}) {
   router.add('DELETE', '/api/org', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
     if (String(ctx.body.confirm_name || '').trim() !== c.org.name) fail(400, "Retapez exactement le nom de l'organisation pour confirmer.");
+    // Abonnement Stripe en cours : arrêté d'abord, pour ne plus rien prélever après la suppression.
+    if (stripe && c.org.stripe_subscription_id && c.org.sub_status === 'active') {
+      await viaStripe(() => stripe.del(`/subscriptions/${c.org.stripe_subscription_id}`));
+    }
     await deleteOrgData(c.org.id);
     return { ok: true };
   });
@@ -521,8 +535,132 @@ export function createApp(opts: AppOptions = {}) {
   });
 
   // ===================================================================
-  // ABONNEMENT (paiement simulé : à remplacer par Stripe Checkout / Billing)
+  // ABONNEMENT : paiement simulé (« demo »), gratuit (« beta ») ou réel par Stripe (« stripe »)
   // ===================================================================
+  // Erreur Stripe → message compréhensible (la carte refusée garde le motif donné par Stripe).
+  async function viaStripe<T>(fn: () => Promise<T>): Promise<T> {
+    try { return await fn(); } catch (e) {
+      if (!(e instanceof StripeError)) throw e;
+      console.error('Stripe :', e.status, e.code, e.message);
+      if (e.status === 402) fail(402, `Paiement refusé : ${e.message}`);
+      fail(502, 'Le service de paiement ne répond pas comme prévu. Réessayez dans un instant ; si cela persiste, écrivez-nous.');
+    }
+  }
+  const customerId = (x: unknown): string | null => (typeof x === 'string' ? x : (x as StripeObject | null)?.id ?? null);
+  // Produits et prix Stripe créés à la demande, retrouvés ensuite par leur identifiant (capj_<offre>) et leur
+  // clé de recherche (capj_<offre>_<rythme>) : rien à configurer à la main dans le tableau de bord Stripe.
+  const priceIds = new Map<string, string>();
+  async function stripePrice(plan: PlanKey, cycle: 'mensuel' | 'annuel'): Promise<string> {
+    const key = `capj_${plan}_${cycle}`;
+    const known = priceIds.get(key);
+    if (known) return known;
+    const found = await stripe!.get('/prices', { lookup_keys: [key], active: true, limit: 1 });
+    let id: string | undefined = found.data?.[0]?.id;
+    if (!id) {
+      const product = `capj_${plan}`;
+      try { await stripe!.get(`/products/${product}`); } catch (e) {
+        if (!(e instanceof StripeError && e.status === 404)) throw e;
+        await stripe!.post('/products', { id: product, name: `CapJ – offre ${D.PLANS[plan].label}`, metadata: { capj_plan: plan } });
+      }
+      id = (await stripe!.post('/prices', {
+        product, currency: 'eur', unit_amount: Math.round(D.planPrice(plan, cycle) * 100), tax_behavior: 'exclusive',
+        recurring: { interval: cycle === 'annuel' ? 'year' : 'month' }, lookup_key: key, metadata: { capj_plan: plan, capj_cycle: cycle },
+      })).id as string;
+    }
+    priceIds.set(key, id);
+    return id;
+  }
+  // TVA française à 20 %, ajoutée aux prix HT (taux créé une fois, retrouvé par sa métadonnée).
+  let taxRateId: string | null = null;
+  async function stripeTaxRate(): Promise<string> {
+    if (taxRateId) return taxRateId;
+    const list = await stripe!.get('/tax_rates', { active: true, limit: 100 });
+    const found = (list.data as StripeObject[] | undefined)?.find((r) => r.metadata?.capj === 'tva-fr-20');
+    taxRateId = (found ?? await stripe!.post('/tax_rates', {
+      display_name: 'TVA', description: 'TVA France 20 %', jurisdiction: 'FR', country: 'FR', percentage: 20,
+      inclusive: false, tax_type: 'vat', metadata: { capj: 'tva-fr-20' },
+    })).id as string;
+    return taxRateId;
+  }
+  async function stripeCustomer(c: OrgCtx): Promise<string> {
+    if (c.org.stripe_customer_id) return c.org.stripe_customer_id;
+    const cus = await stripe!.post('/customers', { name: c.org.name, email: c.user.email, metadata: { org_id: c.org.id } }, `capj-client-org-${c.org.id}`);
+    await run('UPDATE orgs SET stripe_customer_id = ? WHERE id = ?', cus.id, c.org.id);
+    return cus.id as string;
+  }
+  // Recopie l'état d'un abonnement Stripe dans l'organisation (offre, rythme, échéance, résiliation, statut).
+  async function syncSubscription(sub: StripeObject): Promise<void> {
+    const org = await one<OrgRow>('SELECT * FROM orgs WHERE id = ? OR stripe_customer_id = ? ORDER BY (id = ?) DESC LIMIT 1',
+      Number(sub.metadata?.org_id) || 0, customerId(sub.customer) ?? '', Number(sub.metadata?.org_id) || 0);
+    if (!org) return;
+    if (sub.status === 'incomplete') return; // premier paiement pas encore abouti
+    const end = subPeriodEnd(sub);
+    if (['canceled', 'incomplete_expired', 'unpaid'].includes(sub.status)) {
+      if (org.stripe_subscription_id && org.stripe_subscription_id !== sub.id) return; // ancien abonnement, déjà remplacé
+      await run("UPDATE orgs SET sub_status = 'ended', cancel_at_period_end = 0, stripe_status = ?, period_end = ? WHERE id = ?",
+        sub.status, sub.ended_at ? sub.ended_at * 1000 : end ?? now(), org.id);
+      return;
+    }
+    const price = sub.items?.data?.[0]?.price;
+    const plan = price?.metadata?.capj_plan;
+    const cycle = price?.metadata?.capj_cycle;
+    await run(`UPDATE orgs SET plan = COALESCE(?, plan), billing_cycle = COALESCE(?, billing_cycle), sub_status = 'active', period_end = ?,
+      cancel_at_period_end = ?, stripe_subscription_id = ?, stripe_status = ? WHERE id = ?`,
+      D.isPlanKey(plan) && plan !== 'essai' ? plan : null, cycle === 'mensuel' || cycle === 'annuel' ? cycle : null, end,
+      sub.cancel_at_period_end || sub.cancel_at ? 1 : 0, sub.id, sub.status, org.id);
+  }
+  // Facture payée : gardée avec son numéro et son PDF officiels (émis par Stripe).
+  async function recordInvoice(inv: StripeObject): Promise<void> {
+    if (!invoiceSubscription(inv) || !inv.total) return; // facture à 0 € (début d'essai) : rien à garder
+    const org = await one<OrgRow>('SELECT * FROM orgs WHERE stripe_customer_id = ?', customerId(inv.customer) ?? '');
+    if (!org) return;
+    await run(`INSERT INTO invoices (org_id, number, plan, cycle, amount_ht, stripe_invoice_id, pdf_url) VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT (stripe_invoice_id) DO UPDATE SET pdf_url = EXCLUDED.pdf_url`,
+      org.id, inv.number || inv.id, org.plan, org.billing_cycle, (inv.subtotal_excluding_tax ?? inv.subtotal ?? 0) / 100, inv.id, inv.invoice_pdf || inv.hosted_invoice_url || null);
+  }
+  async function orgAdmins(orgId: number) {
+    return all<{ email: string; name: string }>("SELECT u.email, u.name FROM users u JOIN members m ON m.user_id = u.id WHERE m.org_id = ? AND m.role = 'admin'", orgId);
+  }
+  async function handleStripeEvent(event: StripeObject): Promise<void> {
+    const obj = event.data?.object ?? {};
+    switch (event.type) {
+      case 'checkout.session.completed':
+        if (obj.mode === 'subscription' && obj.subscription) await syncSubscription(await stripe!.get(`/subscriptions/${customerId(obj.subscription)}`));
+        break;
+      case 'customer.subscription.created': case 'customer.subscription.updated': case 'customer.subscription.deleted':
+      case 'customer.subscription.paused': case 'customer.subscription.resumed':
+        // État relu chez Stripe : les événements peuvent arriver dans le désordre.
+        await syncSubscription(await stripe!.get(`/subscriptions/${obj.id}`));
+        break;
+      case 'invoice.paid':
+        await recordInvoice(obj);
+        break;
+      case 'invoice.payment_failed': {
+        const org = await one<OrgRow>('SELECT * FROM orgs WHERE stripe_customer_id = ?', customerId(obj.customer) ?? '');
+        if (!org || (obj.attempt_count ?? 1) > 1) break; // un seul e-mail par facture ; Stripe relance ensuite lui-même
+        for (const a of await orgAdmins(org.id)) {
+          await sendMail(a.email, `CapJ : le paiement de l'abonnement de « ${org.name} » n'est pas passé`,
+            `Bonjour ${a.name},\n\nLe prélèvement de ${((obj.amount_due ?? 0) / 100).toFixed(2)} € TTC pour l'abonnement CapJ de « ${org.name} » a été refusé.\n\n`
+            + `Nous réessaierons automatiquement dans les prochains jours. Pour éviter l'interruption du service, mettez à jour votre moyen de paiement : `
+            + `${baseUrl}/abonnement (bouton « Moyen de paiement et factures »).\n\nL'équipe CapJ`);
+        }
+        break;
+      }
+    }
+  }
+
+  // Webhook Stripe : signé par Stripe (pas de session ni d'en-tête CSRF), chaque événement traité une seule fois.
+  router.add('POST', '/api/stripe/webhook', async (ctx) => {
+    if (!stripe || !stripeWebhookSecret) fail(404, 'Route inconnue.');
+    let event: StripeObject;
+    try { event = verifyWebhook(ctx.raw ?? Buffer.alloc(0), ctx.req.headers['stripe-signature'] as string | undefined, stripeWebhookSecret, now()); } catch (e) { fail(400, (e as Error).message); }
+    if (!await one("INSERT INTO stripe_events (id, type) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING id", String(event.id), String(event.type))) return { received: true };
+    try { await handleStripeEvent(event); } catch (e) {
+      await run('DELETE FROM stripe_events WHERE id = ?', String(event.id)); // Stripe renverra l'événement
+      throw e;
+    }
+    return { received: true };
+  });
   // Abonnement et facturation : réservés aux admins (consultation comprise).
   router.add('GET', '/api/org/billing', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
@@ -532,7 +670,8 @@ export function createApp(opts: AppOptions = {}) {
       purge_at: isReadOnly(c.org) ? readOnlySince(c.org) + D.READONLY_RETENTION_DAYS * DAY : null,
       period_end: c.org.period_end, cancel_at_period_end: !!c.org.cancel_at_period_end,
       plans, usage: await orgUsage(c.org.id), paiement,
-      invoices: await all('SELECT id, number, plan, cycle, amount_ht, created_at FROM invoices WHERE org_id = ? ORDER BY id DESC', c.org.id),
+      payment_issue: c.org.stripe_status === 'past_due', can_manage_payment: !!(stripe && c.org.stripe_customer_id),
+      invoices: await all('SELECT id, number, plan, cycle, amount_ht, created_at, pdf_url FROM invoices WHERE org_id = ? ORDER BY id DESC', c.org.id),
     };
   });
 
@@ -540,12 +679,39 @@ export function createApp(opts: AppOptions = {}) {
     const c = requireAdmin(await requireOrg(ctx));
     if (beta) fail(503, "Le paiement en ligne arrive bientôt. En attendant, votre accès reste gratuit.", { code: 'BETA' });
     const { plan, cycle = 'mensuel', card } = ctx.body;
+    if (stripe && c.org.stripe_status === 'past_due') fail(409, "Un paiement est en attente : mettez d'abord à jour votre moyen de paiement.");
     if (!D.isPlanKey(plan) || plan === 'essai') fail(400, 'Offre inconnue.');
     if (cycle !== 'mensuel' && cycle !== 'annuel') fail(400, 'Rythme de paiement inconnu.');
     const u = await orgUsage(c.org.id);
     const p = D.PLANS[plan];
     if (u.members > p.members) fail(409, `Vous avez ${u.members} membres : l'offre ${p.label} en permet ${p.members}.`);
     if (u.projects > p.projects) fail(409, `Vous avez ${u.projects} projets actifs : l'offre ${p.label} en permet ${p.projects}. Archivez-en d'abord.`);
+    if (stripe) return viaStripe(async () => {
+      const price = await stripePrice(plan, cycle);
+      // Abonnement en cours : changement d'offre immédiat, différence facturée (ou créditée) au prorata.
+      if (c.org.stripe_subscription_id && c.org.sub_status === 'active') {
+        const sub = await stripe.get(`/subscriptions/${c.org.stripe_subscription_id}`);
+        const updated = await stripe.post(`/subscriptions/${sub.id}`, {
+          items: [{ id: sub.items.data[0].id, price }], proration_behavior: 'always_invoice',
+          payment_behavior: 'error_if_incomplete', cancel_at_period_end: false,
+        });
+        await syncSubscription(updated);
+        return { ok: true };
+      }
+      // Sinon : page de paiement Stripe. Pendant l'essai, le premier prélèvement a lieu à la fin des 14 jours
+      // (Stripe exige au moins 48 h d'essai restant, sinon le paiement est immédiat).
+      const trialEnd = c.org.sub_status === 'trial' && c.org.trial_ends_at - now() > 49 * 3600 * 1000 ? Math.floor(c.org.trial_ends_at / 1000) : undefined;
+      const session = await stripe.post('/checkout/sessions', {
+        mode: 'subscription', customer: await stripeCustomer(c), client_reference_id: String(c.org.id), locale: 'fr',
+        line_items: [{ price, quantity: 1 }],
+        subscription_data: { metadata: { org_id: c.org.id }, default_tax_rates: [await stripeTaxRate()], trial_end: trialEnd },
+        metadata: { org_id: c.org.id },
+        billing_address_collection: 'required', customer_update: { address: 'auto', name: 'auto' }, tax_id_collection: { enabled: true },
+        success_url: `${baseUrl}/abonnement?paiement=ok&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${baseUrl}/abonnement?paiement=annule`,
+      });
+      return { url: session.url };
+    });
     // Cartes de test (comme Stripe) : 4242… acceptée, 4000 0000 0000 0002 refusée.
     const digits = String(card || '').replace(/\s/g, '');
     if (digits === '4000000000000002') fail(402, 'Paiement refusé par la banque. Essayez une autre carte.');
@@ -565,20 +731,53 @@ export function createApp(opts: AppOptions = {}) {
   router.add('POST', '/api/org/billing/cancel', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
     if (c.org.sub_status !== 'active' || !c.org.period_end) fail(409, "Aucun abonnement en cours à résilier.");
+    if (stripe && c.org.stripe_subscription_id) {
+      const sub = await viaStripe(() => stripe.post(`/subscriptions/${c.org.stripe_subscription_id}`, { cancel_at_period_end: true }));
+      await syncSubscription(sub);
+      return { ok: true, effective_at: subPeriodEnd(sub) ?? c.org.period_end };
+    }
     await run('UPDATE orgs SET cancel_at_period_end = 1 WHERE id = ?', c.org.id);
     return { ok: true, effective_at: c.org.period_end };
   });
   router.add('POST', '/api/org/billing/resume', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
     if (c.org.sub_status !== 'active') fail(409, "Aucun abonnement en cours.");
+    if (stripe && c.org.stripe_subscription_id) {
+      await syncSubscription(await viaStripe(() => stripe.post(`/subscriptions/${c.org.stripe_subscription_id}`, { cancel_at_period_end: false })));
+      return { ok: true };
+    }
     await run('UPDATE orgs SET cancel_at_period_end = 0 WHERE id = ?', c.org.id);
     return { ok: true };
+  });
+  // Retour de la page de paiement Stripe : l'abonnement est relu tout de suite, sans attendre le webhook.
+  router.add('POST', '/api/org/billing/confirm', async (ctx) => {
+    const c = requireAdmin(await requireOrg(ctx));
+    if (!stripe) fail(404, 'Route inconnue.');
+    const id = String(ctx.body.session_id || '');
+    if (!/^cs_[A-Za-z0-9_]{10,200}$/.test(id)) fail(400, 'Session de paiement inconnue.');
+    const session = await viaStripe(() => stripe.get(`/checkout/sessions/${id}`));
+    if (Number(session.metadata?.org_id) !== c.org.id) fail(404, 'Session de paiement inconnue.');
+    if (session.status !== 'complete' || !session.subscription) return { ok: false };
+    await syncSubscription(await viaStripe(() => stripe.get(`/subscriptions/${customerId(session.subscription)}`)));
+    return { ok: true };
+  });
+  // Portail client Stripe : carte bancaire, adresse de facturation, factures.
+  router.add('POST', '/api/org/billing/portal', async (ctx) => {
+    const c = requireAdmin(await requireOrg(ctx));
+    if (!stripe || !c.org.stripe_customer_id) fail(409, "Aucun moyen de paiement enregistré pour l'instant.");
+    const session = await viaStripe(() => stripe.post('/billing_portal/sessions', { customer: c.org.stripe_customer_id, return_url: `${baseUrl}/abonnement`, locale: 'fr' }));
+    return { url: session.url };
   });
 
   router.add('GET', '/api/org/invoices/:id', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
     const inv = await one<InvoiceRow>('SELECT * FROM invoices WHERE id = ? AND org_id = ?', Number(ctx.params.id), c.org.id);
     if (!inv) fail(404, 'Facture introuvable.');
+    if (inv.pdf_url) { // facture officielle émise par Stripe
+      ctx.res.writeHead(302, { Location: inv.pdf_url, ...SECURITY_HEADERS });
+      ctx.res.end();
+      return undefined;
+    }
     const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
     const esc = (s: unknown) => String(s).replace(/[&<>"]/g, (ch) => ENTITIES[ch]);
     const tva = +(inv.amount_ht * 0.2).toFixed(2);
@@ -1373,7 +1572,8 @@ export function createApp(opts: AppOptions = {}) {
   async function billingJobs(): Promise<{ notices: number; renewed: number; ended: number; warned: number; purged: number }> {
     const out = { notices: 0, renewed: 0, ended: 0, warned: 0, purged: 0 };
     // 1. Échéances passées : fin de l'abonnement si résilié, sinon renouvellement (paiement simulé : à brancher sur Stripe).
-    for (const o of await all<OrgRow>("SELECT * FROM orgs WHERE sub_status = 'active' AND period_end IS NOT NULL AND period_end <= ?", now())) {
+    //    Les abonnements Stripe sont renouvelés (ou arrêtés) par Stripe, qui prévient CapJ par webhook.
+    for (const o of await all<OrgRow>("SELECT * FROM orgs WHERE sub_status = 'active' AND stripe_subscription_id IS NULL AND period_end IS NOT NULL AND period_end <= ?", now())) {
       if (o.cancel_at_period_end) {
         await run("UPDATE orgs SET sub_status = 'ended' WHERE id = ?", o.id);
         out.ended++;
@@ -1546,14 +1746,15 @@ export function createApp(opts: AppOptions = {}) {
       if (!m) fail(404, 'Route inconnue.');
       for (const k of ['id', 'userId']) if (k in m.params && !/^\d{1,9}$/.test(m.params[k])) fail(404, 'Élément introuvable.');
       // Protection CSRF : toute écriture doit venir de notre interface (en-tête personnalisé + JSON).
-      if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'capj') fail(403, 'Requête refusée.');
+      const webhook = req.method === 'POST' && pathname === '/api/stripe/webhook'; // signé par Stripe, vérifié dans la route
+      if (req.method !== 'GET' && !webhook && req.headers['x-requested-with'] !== 'capj') fail(403, 'Requête refusée.');
       const s = await getSessionUser(req);
       const upload = req.method === 'POST' && UPLOAD_ROUTE.test(pathname);
       if (upload && !s) fail(401, 'Connectez-vous.'); // ne pas lire un fichier envoyé sans session
       const ctx = {
         req, res, params: m.params, query: url.searchParams, user: s?.user || null, sid: s?.sid,
-        body: req.method === 'GET' || upload ? {} : await readJson(req),
-        raw: upload ? await readRaw(req, MAX_UPLOAD) : undefined,
+        body: req.method === 'GET' || upload || webhook ? {} : await readJson(req),
+        raw: upload ? await readRaw(req, MAX_UPLOAD) : webhook ? await readRaw(req, 1_000_000) : undefined,
       };
       const result = await m.handler(ctx);
       if (result !== undefined) sendJson(res, 200, result);
