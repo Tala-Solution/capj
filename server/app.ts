@@ -600,7 +600,7 @@ export function createApp(opts: AppOptions = {}) {
     return (await one<{ id: number }>('SELECT id FROM columns WHERE project_id = ? AND folded = 0 ORDER BY position LIMIT 1', projectId))?.id ?? fail(409, "Le projet n'a aucune colonne.");
   }
   async function capLabel(capId: number | null): Promise<string> {
-    if (capId === null) return 'Backlog';
+    if (capId === null) return 'Réserve'; // libellé affiché de la réserve (backlog dans le code)
     return (await one<{ name: string }>('SELECT name FROM caps WHERE id = ?', capId))?.name ?? 'Cap supprimé';
   }
   // Change le cap d'un ticket, avec son historique. Vers le backlog : le ticket repart de la première colonne.
@@ -977,7 +977,7 @@ export function createApp(opts: AppOptions = {}) {
     const dest = ctx.body.unfinished === 'backlog' ? 'backlog' : 'next';
     const next = caps.find((x) => !x.closed_at && x.id !== c.row.id) ?? null;
     const unfinished = await all<TicketRow>('SELECT t.* FROM tickets t JOIN columns col ON col.id = t.column_id WHERE t.cap_id = ? AND t.deleted_at IS NULL AND col.is_done = 0', c.row.id);
-    if (dest === 'next' && !next && unfinished.length) fail(400, "Il n'y a pas de cap suivant : renvoyez les tickets au backlog ou ajoutez d'abord un cap.");
+    if (dest === 'next' && !next && unfinished.length) fail(400, "Il n'y a pas de cap suivant : renvoyez les tickets en réserve ou ajoutez d'abord un cap.");
     await tx(async () => {
       for (const t of unfinished) await moveToCap(t, dest === 'next' ? next!.id : null, c.user.id);
       await run('UPDATE caps SET closed_at = now(), left_count = ? WHERE id = ?', unfinished.length, c.row.id);

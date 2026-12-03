@@ -46,7 +46,7 @@ export function PilotageTab({ board }: TabProps) {
             return <li key={m.id}>{m.name} : {n} en cours{n > board.wip.limit && <span className="pill warn" style={{ marginLeft: 6 }}>limite {board.wip.limit}</span>}</li>;
           })}</ul>
         </div>
-        <div className="card"><h3>Hors périmètre</h3><p className="small">Backlog : {board.tickets.filter((t) => t.cap_id === null).length}{outOfScope ? ` · ${outOfScope}` : ''}</p></div>
+        <div className="card"><h3>Hors périmètre</h3><p className="small">Réserve : {board.tickets.filter((t) => t.cap_id === null).length}{outOfScope ? ` · ${outOfScope}` : ''}</p></div>
       </div>
     </div>
   );

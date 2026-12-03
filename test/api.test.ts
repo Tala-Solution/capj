@@ -316,7 +316,7 @@ test('Caps et backlog : cap en cours, backlog sans date, sortie du cap, clôture
   const out = await admin.call('PATCH', `/api/tickets/${blId}`, { cap_id: null });
   assert.equal(out.data.ticket.cap_id, null); assert.equal(out.data.ticket.column_id, columns['À faire']);
   const hist = (await admin.call('GET', `/api/tickets/${blId}/history`)).data.entries;
-  assert.ok(hist.some((e: Json) => e.field === 'cap' && e.old_value === 'Cap 1' && e.new_value === 'Backlog'));
+  assert.ok(hist.some((e: Json) => e.field === 'cap' && e.old_value === 'Cap 1' && e.new_value === 'Réserve'));
 
   // Clôture : seul le cap en cours ; les non faits passent au cap suivant ; le bilan est gardé.
   assert.equal((await admin.call('POST', `/api/caps/${cap2.data.id}/close`, {})).status, 409, 'seul le cap en cours se clôture');

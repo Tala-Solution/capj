@@ -57,7 +57,9 @@ const out = process.argv[3] || '/tmp';
   await a.waitForSelector('text=Adresse e-mail confirmée');
   await a.click('text=Créer mon premier projet');
   await a.fill('dialog input[name=name]', 'Lancement CapJ');
-  await a.fill('dialog input[name=target_date]', '2027-04-12');
+  // Date cible : sélecteur de dates (un raccourci, par exemple « dans 3 mois »).
+  await a.locator('dialog .dp-champ').nth(1).click();
+  await a.locator('.dp-pop .dp-puce:not(.dp-effacer):not([disabled])').last().click();
   await a.selectOption('dialog select[name=template]', 'logiciel');
   await a.click('dialog button[type=submit]');
   await a.waitForURL(/\/projets\/\d+/);

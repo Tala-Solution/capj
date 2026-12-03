@@ -99,7 +99,7 @@ export function TicketEditor({ ticket: t, board, can, reload, onClose, onDeleted
             <div className="droite">
               {closedCap ? (
                 <div><label htmlFor="edit-cap_id">Cap</label><select id="edit-cap_id" name="cap_id" defaultValue={closedCap.id} disabled><option value={closedCap.id}>{capLabel(closedCap)} (clôturé)</option></select></div>
-              ) : prop('cap_id', 'Cap', t.cap_id, openCaps(board).map((c): [number, string] => [c.id, capLabel(c)]), 'Backlog (sans date)')}
+              ) : prop('cap_id', 'Cap', t.cap_id, openCaps(board).map((c): [number, string] => [c.id, capLabel(c)]), 'Réserve (sans date)')}
               {prop('column_id', 'Colonne', t.column_id, board.columns.map((c): [number, string] => [c.id, c.name]), '')}
               {prop('assignee_id', 'Responsable', t.assignee_id, board.members.map((m): [number, string] => [m.id, m.name]), 'Non assigné')}
               {prop('domain_id', 'Domaine', t.domain_id, board.domains.map((d): [number, string] => [d.id, d.name]), '—')}

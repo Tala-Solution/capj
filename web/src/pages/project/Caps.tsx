@@ -104,7 +104,7 @@ function CapDialog({ board, cap, reload, onClose, onCloseCap, onCreated }: {
   const remove = async () => {
     if (!cap) return;
     const n = board.tickets.filter((t) => t.cap_id === cap.id).length;
-    if (!confirm(`Supprimer « ${cap.name} » ?${n ? ` Ses ${plural(n, 'ticket')} retourneront au backlog.` : ''}`)) return;
+    if (!confirm(`Supprimer « ${cap.name} » ?${n ? ` Ses ${plural(n, 'ticket')} retourneront en réserve.` : ''}`)) return;
     try { await api('DELETE', `/api/caps/${cap.id}`); toast(`${cap.name} supprimé.`); await reload(); onClose(); } catch (e) { showError(e); }
   };
   return (
@@ -183,7 +183,7 @@ export function CloseCapDialog({ board, cap, reload, onClose }: { board: Board; 
             <legend className="legende">Les {plural(unfinished, 'ticket')} non faits vont :</legend>
             <label className="option-cap"><input type="radio" name="dest" value="next" defaultChecked={!!next} disabled={!next} />
               <span>{next ? <>Au <b>{capLabel(next)}</b> (cap suivant)</> : 'Au cap suivant (aucun cap à venir)'}</span></label>
-            <label className="option-cap"><input type="radio" name="dest" value="backlog" defaultChecked={!next} /><span>Au <b>backlog</b>, sans date</span></label>
+            <label className="option-cap"><input type="radio" name="dest" value="backlog" defaultChecked={!next} /><span>En <b>réserve</b>, sans date</span></label>
           </fieldset>
         ) : <p className="small">Tous les tickets sont faits. Bravo !</p>}
         {!next && <p className="small muted">Aucun cap à venir : ajoutez-en un pour garder une date à tenir.</p>}
@@ -208,16 +208,16 @@ export function LeaveCapDialog({ board, ticket: t, reload, onClose }: { board: B
         const note = (f.elements.namedItem('journal') as HTMLInputElement | null)?.checked;
         if (note) {
           await api('POST', `/api/projects/${board.project.id}/decisions`, {
-            text: `« ${t.title} » sort du ${cap?.name ?? 'cap'}${dest ? ` et passe au ${dest.name}` : ' et retourne au backlog'}.`,
+            text: `« ${t.title} » sort du ${cap?.name ?? 'cap'}${dest ? ` et passe au ${dest.name}` : ' et retourne en réserve'}.`,
             reason: val(f, 'reason'), decider_id: board.me,
           });
         }
-        toast(`« ${t.title} » → ${dest ? dest.name : 'backlog'}${note ? ' · décision notée' : ''}.`);
+        toast(`« ${t.title} » → ${dest ? dest.name : 'réserve'}${note ? ' · décision notée' : ''}.`);
         await reload();
         onClose();
       }}>
         <p style={{ marginTop: 0 }}>Sortir <b>« {t.title} »</b> du <b>{cap?.name}</b> ?</p>
-        <label className="option-cap"><input type="radio" name="dest" value="backlog" defaultChecked /><span><b>Vers le backlog</b><br /><span className="small muted">Sans date, à replanifier plus tard</span></span></label>
+        <label className="option-cap"><input type="radio" name="dest" value="backlog" defaultChecked /><span><b>Vers la réserve</b><br /><span className="small muted">Sans date, à replanifier plus tard</span></span></label>
         {next && <label className="option-cap"><input type="radio" name="dest" value="next" /><span><b>Vers le {capLabel(next)}</b></span></label>}
         <label className="row small" style={{ gap: 8, margin: '12px 0 6px' }}><input type="checkbox" name="journal" defaultChecked /> Noter dans le journal des décisions</label>
         <Field label="Raison (facultatif)"><input name="reason" placeholder={`Ex. : pour tenir le ${cap ? fmtDate(cap.target_date) : 'cap'}`} maxLength={500} /></Field>

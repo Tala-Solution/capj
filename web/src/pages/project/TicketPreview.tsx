@@ -166,7 +166,7 @@ export function TicketPreview({ ticket: t, board, can, version, reload, onEdit, 
             </>
           ) : (
             <>
-              <span className="muted">Backlog (sans date)</span>
+              <span className="muted">Réserve (sans date)</span>
               {write && openCaps(board).length > 0 && (
                 <select aria-label="Ajouter à un cap" value="" style={{ width: 'auto' }} onChange={(e) => { if (e.target.value) void toCap(Number(e.target.value)); }}>
                   <option value="">Ajouter à un cap…</option>

@@ -72,7 +72,7 @@ export function NewTicketDialog({ board, defaultCapId, reload, onClose }: {
         const capId = where ? Number(where) : null;
         const type = val(f, 'type'); // boutons radio : valeur du type coché, ou vide
         const r = await api<{ ids: number[] }>('POST', `/api/projects/${board.project.id}/tickets`, { titles, cap_id: capId, type_id: type ? Number(type) : null });
-        toast(added(titles.length, capId ? `au ${caps.find((c) => c.id === capId)?.name}` : 'au backlog'));
+        toast(added(titles.length, capId ? `au ${caps.find((c) => c.id === capId)?.name}` : 'en réserve'));
         await reload(r.ids[0]);
         if (another.current) {
           const ta = f.elements.namedItem('titles') as HTMLTextAreaElement;
@@ -90,7 +90,7 @@ export function NewTicketDialog({ board, defaultCapId, reload, onClose }: {
             {caps.map((c) => (
               <label key={c.id} className="choix-pilule"><input type="radio" name="cap" value={c.id} defaultChecked={defaultWhere === String(c.id)} /><span>{c.name} · {fmtDate(c.target_date)}</span></label>
             ))}
-            <label className="choix-pilule"><input type="radio" name="cap" value="" defaultChecked={defaultWhere === ''} /><span>Backlog</span></label>
+            <label className="choix-pilule"><input type="radio" name="cap" value="" defaultChecked={defaultWhere === ''} /><span>Réserve</span></label>
           </div>
         </fieldset>
         {board.types.length > 0 && (

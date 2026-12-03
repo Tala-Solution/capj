@@ -34,8 +34,8 @@ export function planPrice(plan: PlanKey, cycle: Cycle): number {
 
 // ---------- Règles du jeu par défaut ----------
 export const DEFAULT_RULES = `Filtre de périmètre
-- Un ticket entre dans un cap s'il est indispensable à sa date cible. Sinon, il reste dans le backlog.
-- Une idée qu'on ne sait pas encore classer reste dans le backlog.
+- Un ticket entre dans un cap s'il est indispensable à sa date cible. Sinon, il reste en réserve.
+- Une idée qu'on ne sait pas encore classer reste en réserve.
 
 Flux
 - Pas plus de 2 tickets « En cours » par personne : on finit avant de commencer.
@@ -47,7 +47,7 @@ Décisions
 
 Rituels
 - Point quotidien de 10 minutes : hier, aujourd'hui, ce qui bloque.
-- Revue hebdomadaire de la courbe : si elle dérape, on sort un ticket du cap (il retourne au backlog).`;
+- Revue hebdomadaire de la courbe : si elle dérape, on sort un ticket du cap (il retourne en réserve).`;
 
 // ---------- Modèles de projet (aucun ticket créé) ----------
 export interface TemplateColumn { name: string; in_scope: number; is_done?: number; is_wip?: number; folded?: number; wip_limit?: number | null }

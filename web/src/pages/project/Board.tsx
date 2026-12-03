@@ -1,5 +1,6 @@
 // Tableau Kanban : filtres mémorisés, saisie rapide, glisser-déposer, clavier, limite « en cours », annulation.
-// Les colonnes montrent les tickets du cap choisi dans la frise ; le backlog (tickets sans date) est à gauche.
+// Les colonnes montrent les tickets du cap choisi dans la frise ; la réserve (tickets sans date) est à gauche.
+// Dans le code, la réserve s'appelle « backlog » (cap_id = null) ; seul le libellé affiché est « Réserve ».
 // Clic sur une carte : aperçu à droite (lecture seule). Double-clic : popup d'édition.
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { api } from '../../api';
@@ -87,7 +88,7 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId, onEdit
       r.warnings.forEach((w) => toast(w, { kind: 'warn', duration: 7000 }));
       focusAfterReload.current = t.id;
       await reload();
-      const dest = capId === null ? 'backlog' : board.caps.find((c) => c.id === capId)?.name ?? 'cap';
+      const dest = capId === null ? 'réserve' : board.caps.find((c) => c.id === capId)?.name ?? 'cap';
       toast(`« ${t.title} » → ${dest}`, { action: { label: 'Annuler', run: () => { void api('PATCH', `/api/tickets/${t.id}`, { cap_id: prevCap }).then(() => reload()).catch(showError); } } });
     } catch (e) { showError(e); void reload(); }
   }
@@ -211,7 +212,7 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId, onEdit
     const type = board.types.find((x) => x.id === t.type_id);
     return (
       <div key={t.id} className={`tcard compact${t.id === openId ? ' selected' : ''}`} tabIndex={0} aria-pressed={t.id === openId} data-ticket={t.id} role="button" draggable={can.write}
-        aria-label={`${t.title}. Backlog.${can.write ? ' Entrée : aperçu, Maj + Entrée : modifier.' : ''}`}
+        aria-label={`${t.title}. Réserve.${can.write ? ' Entrée : aperçu, Maj + Entrée : modifier.' : ''}`}
         onClick={(e) => { if (!(e.target as HTMLElement).closest('button')) setOpenId(t.id); }}
         onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('button')) { if (can.write) onEdit(t.id); else setOpenId(t.id); } }}
         onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); if (e.shiftKey && can.write) onEdit(t.id); else setOpenId(t.id); } }}
@@ -237,30 +238,30 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId, onEdit
     if (t && t.cap_id !== null) void setCap(t, null);
   };
   const backlogEl = backlogOpen ? (
-    <section className="backlog" aria-label="Backlog : tickets sans date"
+    <section className="backlog" aria-label="Réserve : tickets sans date"
       onDragOver={can.write ? (e) => { e.preventDefault(); e.currentTarget.classList.add('over'); } : undefined}
       onDragLeave={can.write ? (e) => e.currentTarget.classList.remove('over') : undefined}
       onDrop={can.write ? onBacklogDrop : undefined}>
       <div className="row backlog-head">
-        <h2 style={{ margin: 0 }}>Backlog</h2>
+        <h2 style={{ margin: 0 }}>Réserve</h2>
         <span className="small muted">{backlog.length} · sans date</span>
         <span className="spacer" />
-        <button type="button" className="icon ghost small" aria-label="Replier le backlog" title="Replier le backlog" onClick={toggleBacklog}>«</button>
+        <button type="button" className="icon ghost small" aria-label="Replier la réserve" title="Replier la réserve" onClick={toggleBacklog}>«</button>
       </div>
       <div className="col-body">
         {backlogShown.map(renderBacklogCard)}
         {!backlogShown.length && composer !== 'backlog' && <div className="vide">{backlog.length ? 'Aucun ticket ne correspond aux filtres' : 'Vide. Glissez ici un ticket à sortir du cap.'}</div>}
       </div>
       {can.write && (composer === 'backlog' ? (
-        <InlineAdd board={board} capId={null} columnId={null} where="Backlog" reload={reload} onClose={() => setComposer(null)} />
+        <InlineAdd board={board} capId={null} columnId={null} where="en réserve" reload={reload} onClose={() => setComposer(null)} />
       ) : (
-        <button type="button" className="ajouter-ici" onClick={() => setComposer('backlog')}>+ Ajouter au backlog</button>
+        <button type="button" className="ajouter-ici" onClick={() => setComposer('backlog')}>+ Ajouter à la réserve</button>
       ))}
     </section>
   ) : (
-    <button type="button" className="backlog-replie" onClick={toggleBacklog} aria-label={`Déplier le backlog (${backlog.length} tickets)`}
+    <button type="button" className="backlog-replie" onClick={toggleBacklog} aria-label={`Déplier la réserve (${backlog.length} tickets)`}
       onDragOver={can.write ? (e) => e.preventDefault() : undefined} onDrop={can.write ? onBacklogDrop : undefined}>
-      <span>Backlog · {backlog.length}</span>
+      <span>Réserve · {backlog.length}</span>
     </button>
   );
 
@@ -291,7 +292,7 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId, onEdit
             <li><b>N</b> : nouveau ticket · <b>+ Ajouter</b> au bas d'une colonne : créer à cet endroit</li>
             <li>Coller plusieurs lignes : un ticket par ligne</li>
             <li>Clic sur une carte : aperçu · double-clic : modifier</li>
-            <li>Glisser entre le backlog et le tableau : entrer dans le cap ou en sortir</li>
+            <li>Glisser entre la réserve et le tableau : entrer dans le cap ou en sortir</li>
             <li>Clavier : Alt + ← → change de colonne, Alt + ↑ ↓ réordonne, Entrée ouvre l'aperçu, Maj + Entrée modifie</li>
           </ul>
         </details>

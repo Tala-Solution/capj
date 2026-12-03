@@ -59,6 +59,14 @@ const MIGRATIONS: [name: string, sql: string][] = [
         AND EXISTS (SELECT 1 FROM columns c3 WHERE c3.project_id = t.project_id AND c3.folded = 0);
     DELETE FROM columns c WHERE c.name = 'Parking' AND c.in_scope = 0
       AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.column_id = c.id);`],
+  // « Backlog » devient « Réserve » dans l'interface (3 décembre 2026) : les phrases des règles du jeu par défaut
+  // sont mises à jour dans les projets existants ; un texte modifié par l'équipe n'est touché que sur ces phrases exactes.
+  ['2026-12-03-backlog-devient-reserve', `
+    UPDATE projects SET rules = replace(replace(replace(rules,
+      'Sinon, il reste dans le backlog.', 'Sinon, il reste en réserve.'),
+      'reste dans le backlog.', 'reste en réserve.'),
+      '(il retourne au backlog).', '(il retourne en réserve).')
+      WHERE rules LIKE '%backlog%';`],
 ];
 
 export type Param = string | number | boolean | null | undefined | Buffer;

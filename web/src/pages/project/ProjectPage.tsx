@@ -117,7 +117,7 @@ export function ProjectPage({ id, tab, params }: { id: number; tab: ProjectTab; 
         )}
         {board.burndown.alert && (
           <div className="banner-warn" style={{ marginTop: 12 }}>
-            ⚠️ La courbe dépasse le rythme idéal depuis 2 jours ouvrés. Pour tenir la date, sortez un ticket du cap (il retourne au backlog).
+            ⚠️ La courbe dépasse le rythme idéal depuis 2 jours ouvrés. Pour tenir la date, sortez un ticket du cap (il retourne en réserve).
           </div>
         )}
       </div>
