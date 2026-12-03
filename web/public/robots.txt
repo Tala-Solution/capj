@@ -1,0 +1,14 @@
+# CapJ – https://capj.fr
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /projets/
+Disallow: /equipe
+Disallow: /abonnement
+Disallow: /profil
+Disallow: /corbeille
+Disallow: /retours
+Disallow: /invitation
+Disallow: /reinitialiser
+
+Sitemap: https://capj.fr/sitemap.xml

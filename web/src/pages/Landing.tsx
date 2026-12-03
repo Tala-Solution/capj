@@ -212,7 +212,7 @@ export function Landing() {
           <div className="v-offres">
             {OFFRES.map((o) => (
               <div key={o.nom} className={`v-offre${o.vedette ? ' vedette' : ''}`}>
-                <div className="row"><h3>{o.nom}</h3>{o.vedette && <span className="v-badge v-badge-petit">Le plus choisi</span>}</div>
+                <h3>{o.nom}</h3>
                 <div className="v-prix">{o.prix}<span> HT / mois</span></div>
                 <p className="v-annuel">ou {o.annuel} HT / an (2 mois offerts)</p>
                 <p>{o.membres}<br />{o.projets}</p>

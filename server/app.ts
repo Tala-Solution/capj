@@ -169,7 +169,7 @@ export function createApp(opts: AppOptions = {}) {
   function isReadOnly(org: OrgRow): boolean { return !beta && ((org.sub_status === 'trial' && now() > org.trial_ends_at) || org.sub_status === 'ended'); }
   const readOnlySince = (org: OrgRow) => (org.sub_status === 'ended' ? org.period_end ?? now() : org.trial_ends_at);
   // Limites de l'offre ; pendant la bêta gratuite, une organisation à l'essai a celles de l'offre Équipe.
-  function limitsOf(org: OrgRow): D.Plan { return beta && org.plan === 'essai' ? { ...D.PLANS.equipe, label: 'Bêta' } : D.PLANS[org.plan]; }
+  function limitsOf(org: OrgRow): D.Plan { return beta && org.plan === 'essai' ? D.PLANS.equipe : D.PLANS[org.plan]; }
   function requireWritable<C extends OrgCtx>(c: C): C {
     if (isReadOnly(c.org)) fail(402, "L'essai est terminé : l'organisation est en lecture seule. Choisissez une offre pour continuer.", { code: 'READ_ONLY' });
     return c;
@@ -377,19 +377,27 @@ export function createApp(opts: AppOptions = {}) {
     return { ok: true };
   });
 
+  // Suppression définitive d'une organisation et de toutes ses données (demande d'un admin, ou 90 jours
+  // après la fin de l'essai ou de l'abonnement). Le contenu des pièces jointes passe par le module de stockage.
+  async function deleteOrgData(orgId: number): Promise<void> {
+    await tx(async () => {
+      for (const a of await all<{ id: number }>('SELECT id FROM attachments WHERE org_id = ?', orgId)) await files.remove(a.id);
+      await run('DELETE FROM attachments WHERE org_id = ?', orgId);
+      for (const t of ['comments', 'tickets', 'history', 'decisions', 'domains', 'ticket_types', 'columns', 'caps', 'invoices']) await run(`DELETE FROM ${t} WHERE org_id = ?`, orgId);
+      await run('DELETE FROM user_filters WHERE project_id IN (SELECT id FROM projects WHERE org_id = ?)', orgId);
+      await run('DELETE FROM projects WHERE org_id = ?', orgId);
+      await run('DELETE FROM invitations WHERE org_id = ?', orgId);
+      await run('UPDATE users SET current_org_id = NULL WHERE current_org_id = ?', orgId);
+      await run('DELETE FROM members WHERE org_id = ?', orgId);
+      await run('DELETE FROM orgs WHERE id = ?', orgId);
+    });
+  }
+
   // Suppression définitive de l'organisation (RGPD) : il faut retaper son nom.
   router.add('DELETE', '/api/org', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
     if (String(ctx.body.confirm_name || '').trim() !== c.org.name) fail(400, "Retapez exactement le nom de l'organisation pour confirmer.");
-    await tx(async () => {
-      for (const t of ['comments', 'tickets', 'history', 'decisions', 'domains', 'ticket_types', 'columns', 'caps', 'invoices']) await run(`DELETE FROM ${t} WHERE org_id = ?`, c.org.id);
-      await run('DELETE FROM user_filters WHERE project_id IN (SELECT id FROM projects WHERE org_id = ?)', c.org.id);
-      await run('DELETE FROM projects WHERE org_id = ?', c.org.id);
-      await run('DELETE FROM invitations WHERE org_id = ?', c.org.id);
-      await run('UPDATE users SET current_org_id = NULL WHERE current_org_id = ?', c.org.id);
-      await run('DELETE FROM members WHERE org_id = ?', c.org.id);
-      await run('DELETE FROM orgs WHERE id = ?', c.org.id);
-    });
+    await deleteOrgData(c.org.id);
     return { ok: true };
   });
 
@@ -530,7 +538,7 @@ export function createApp(opts: AppOptions = {}) {
 
   router.add('POST', '/api/org/billing/subscribe', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
-    if (beta) fail(503, "CapJ est gratuit pendant la bêta : le paiement en ligne arrivera plus tard.", { code: 'BETA' });
+    if (beta) fail(503, "Le paiement en ligne arrive bientôt. En attendant, votre accès reste gratuit.", { code: 'BETA' });
     const { plan, cycle = 'mensuel', card } = ctx.body;
     if (!D.isPlanKey(plan) || plan === 'essai') fail(400, 'Offre inconnue.');
     if (cycle !== 'mensuel' && cycle !== 'annuel') fail(400, 'Rythme de paiement inconnu.');
@@ -1362,8 +1370,8 @@ export function createApp(opts: AppOptions = {}) {
   // ABONNEMENTS : échéances et rappel avant renouvellement annuel (tâche quotidienne)
   // ===================================================================
   const frDate = (ms: number) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(ms));
-  async function billingJobs(): Promise<{ notices: number; renewed: number; ended: number }> {
-    const out = { notices: 0, renewed: 0, ended: 0 };
+  async function billingJobs(): Promise<{ notices: number; renewed: number; ended: number; warned: number; purged: number }> {
+    const out = { notices: 0, renewed: 0, ended: 0, warned: 0, purged: 0 };
     // 1. Échéances passées : fin de l'abonnement si résilié, sinon renouvellement (paiement simulé : à brancher sur Stripe).
     for (const o of await all<OrgRow>("SELECT * FROM orgs WHERE sub_status = 'active' AND period_end IS NOT NULL AND period_end <= ?", now())) {
       if (o.cancel_at_period_end) {
@@ -1399,6 +1407,29 @@ export function createApp(opts: AppOptions = {}) {
       }
       await run('UPDATE orgs SET renewal_notice_for = ? WHERE id = ?', end, o.id);
       out.notices++;
+    }
+    // 3. Organisations en lecture seule (essai terminé ou abonnement arrivé à échéance) : prévenues 7 jours avant,
+    //    puis supprimées 90 jours après (CGU, article 6). Jamais pendant la gratuité de lancement (paiement « beta »).
+    if (!beta) {
+      for (const o of await all<OrgRow>("SELECT * FROM orgs WHERE (sub_status = 'trial' AND trial_ends_at < ?) OR sub_status = 'ended'", now())) {
+        if (!isReadOnly(o)) continue;
+        const purgeAt = readOnlySince(o) + D.READONLY_RETENTION_DAYS * DAY;
+        const left = purgeAt - now();
+        if (left <= 0) {
+          await deleteOrgData(o.id);
+          out.purged++;
+        } else if (left <= 7 * DAY && left > 6 * DAY) {
+          const admins = await all<{ email: string; name: string }>("SELECT u.email, u.name FROM users u JOIN members m ON m.user_id = u.id WHERE m.org_id = ? AND m.role = 'admin'", o.id);
+          for (const a of admins) {
+            await sendMail(a.email, `CapJ : les données de « ${o.name} » seront supprimées le ${frDate(purgeAt)}`,
+              `Bonjour ${a.name},\n\nL'espace CapJ de « ${o.name} » est en lecture seule depuis le ${frDate(readOnlySince(o))}. `
+              + `Comme prévu par nos conditions générales, ses données seront définitivement supprimées le ${frDate(purgeAt)}.\n\n`
+              + `Pour les garder, choisissez une offre : ${baseUrl}/abonnement\n`
+              + `Pour les récupérer avant la suppression, un admin peut les exporter depuis la page Équipe.\n\nL'équipe CapJ`);
+          }
+          out.warned++;
+        }
+      }
     }
     return out;
   }
@@ -1545,7 +1576,7 @@ export function createApp(opts: AppOptions = {}) {
       .then((r) => (r ? dailyDigest().then((n) => console.log(`📨 Résumé quotidien : ${n} e-mail(s).`)) : undefined))
       .catch((e) => console.error('Résumé quotidien :', e));
     one<{ day: string }>("INSERT INTO job_runs (name, day) VALUES ('abonnements', ?) ON CONFLICT DO NOTHING RETURNING day", D.todayIso(new Date(now())))
-      .then((r) => (r ? billingJobs().then((n) => console.log(`💳 Abonnements : ${n.notices} rappel(s), ${n.renewed} renouvellement(s), ${n.ended} fin(s).`)) : undefined))
+      .then((r) => (r ? billingJobs().then((n) => console.log(`💳 Abonnements : ${n.notices} rappel(s), ${n.renewed} renouvellement(s), ${n.ended} fin(s), ${n.warned} avertissement(s), ${n.purged} suppression(s).`)) : undefined))
       .catch((e) => console.error('Abonnements :', e));
   }, 10 * 60 * 1000) : null;
   jobTimer?.unref();

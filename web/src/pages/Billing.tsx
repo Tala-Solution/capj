@@ -22,7 +22,7 @@ export function BillingPage() {
     <Layout active="abonnement">
       <div className="stack">
         <div><Pastille>Votre offre</Pastille><h1>Abonnement</h1></div>
-        {b.paiement === 'beta' && <div className="notice"><b>Bêta gratuite.</b> CapJ est gratuit pendant la bêta, avec les limites de l'offre Équipe (15 membres, projets illimités). Le paiement en ligne arrivera plus tard : les prix ci-dessous sont indicatifs.</div>}
+        {b.paiement === 'beta' && <div className="notice"><b>Accès gratuit.</b> Le paiement en ligne arrive bientôt. En attendant, votre organisation profite gratuitement des limites de l'offre Équipe (15 membres, projets illimités).</div>}
         {b.paiement === 'beta' ? null : b.read_only ? (
           <div className="banner-warn">{b.sub_status === 'ended' ? 'Abonnement terminé' : 'Essai terminé'} : lecture seule. Données conservées jusqu'au {fmtTs(b.purge_at ?? Date.now())}.</div>
         ) : b.sub_status === 'trial' ? <div className="notice">Essai gratuit jusqu'au {fmtTs(b.trial_ends_at)} (5 membres, 1 projet).</div>

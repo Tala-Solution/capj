@@ -419,6 +419,24 @@ test('Abonnement : mensuel résiliable à l\'échéance, rappel avant renouvelle
   assert.equal((await collab.call('POST', '/api/org/billing/cancel')).status, 403, 'résiliation réservée aux admins');
 });
 
+test('Suppression des données 90 jours après la fin de l\'abonnement, avec avertissement 7 jours avant', async () => {
+  const c = await signupVerified('Nina', 'nina@collectif.fr');
+  await c.call('POST', '/api/orgs', { name: 'Collectif' });
+  await c.call('POST', '/api/projects', { name: 'Expo', target_date: '2027-06-01' });
+  assert.equal((await c.call('POST', '/api/org/billing/subscribe', { plan: 'demarrage', card: '4242424242424242' })).status, 200);
+  await c.call('POST', '/api/org/billing/cancel');
+  await c.call('POST', '/api/dev/period-end', { days: -83.5 });
+  await c.call('POST', '/api/dev/billing-jobs');
+  const b = (await c.call('GET', '/api/org/billing')).data;
+  assert.equal(b.read_only, true);
+  const mails = (await c.call('GET', '/api/dev/mails')).data.mails.filter((m: Json) => m.to_email === 'nina@collectif.fr' && /seront supprimées/.test(m.subject));
+  assert.equal(mails.length, 1, 'avertissement envoyé 7 jours avant la suppression');
+  assert.equal((await c.call('GET', '/api/org/export')).status, 200, 'export toujours possible en lecture seule');
+  await c.call('POST', '/api/dev/period-end', { days: -91 });
+  await c.call('POST', '/api/dev/billing-jobs');
+  assert.equal((await c.call('GET', '/api/me')).data.org, null, 'organisation supprimée après 90 jours');
+});
+
 test('Limite de membres de l\'offre : invitation bloquée avec message', async () => {
   const c = await signupVerified('Paul', 'paul@agence.fr');
   await c.call('POST', '/api/orgs', { name: 'Agence' });

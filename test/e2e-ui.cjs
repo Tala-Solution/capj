@@ -64,9 +64,12 @@ const out = process.argv[3] || '/tmp';
   await a.click('dialog button[type=submit]');
   await a.waitForURL(/\/projets\/\d+/);
   const pid = a.url().match(/projets\/(\d+)/)[1];
-  await a.fill('.quickadd textarea', ['Maquette de la page d\'accueil', 'Inscription et connexion', 'Tableau Kanban', 'Paiement Stripe', 'Pages légales', 'Courbe d\'avancement', 'E-mails transactionnels', 'Tests d\'acceptation'].join('\n'));
-  await a.keyboard.press('Enter');
+  // Juste après la création, la fenêtre « Nouveau ticket » est ouverte : on colle une liste (un ticket par ligne).
+  await a.waitForSelector('dialog.nouveau-ticket[open]');
+  await a.fill('dialog.nouveau-ticket textarea[name=titles]', ['Maquette de la page d\'accueil', 'Inscription et connexion', 'Tableau Kanban', 'Paiement Stripe', 'Pages légales', 'Courbe d\'avancement', 'E-mails transactionnels', 'Tests d\'acceptation'].join('\n'));
+  await a.click('dialog.nouveau-ticket button[type=submit].primary');
   await a.waitForSelector('text=8 tickets ajoutés');
+  await a.waitForSelector('dialog.nouveau-ticket', { state: 'detached' });
   // Clavier : premier ticket → colonne suivante.
   const first = a.locator('.tcard').first();
   await first.focus();
@@ -79,7 +82,9 @@ const out = process.argv[3] || '/tmp';
   const card = a.locator('.tcard').nth(2);
   await card.click();
   await a.waitForSelector('.ticket-panel');
-  if (await a.locator('.ticket-panel input, .ticket-panel select, .ticket-panel textarea').count()) throw new Error("l'aperçu doit être en lecture seule");
+  // Lecture seule : aucun champ de modification du ticket (seule la zone de commentaire est saisissable).
+  const horsCommentaires = await a.locator('.ticket-panel').evaluate((el) => [...el.querySelectorAll('input, select, textarea')].filter((x) => !x.closest('section[aria-label="Commentaires"]')).length);
+  if (horsCommentaires) throw new Error("l'aperçu doit être en lecture seule");
   await card.dblclick();
   await a.waitForSelector('dialog.edition[open]');
   await a.click('dialog.edition .tailles >> text=M');
