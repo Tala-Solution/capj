@@ -110,7 +110,7 @@ export function Landing() {
             <div className="v-alerte-rose">
               <span className="v-point" aria-hidden="true" />
               <div><b>Le rythme ne suffit plus pour tenir le 14 mars.</b> Sortir un ticket du périmètre ?
-                <span className="v-choix"><span>Blog → Plus tard</span><span>Newsletter → Plus tard</span></span>
+                <span className="v-choix"><span>Blog → backlog</span><span>Newsletter → backlog</span></span>
               </div>
             </div>
           </div>
@@ -132,7 +132,7 @@ export function Landing() {
         <div className="v-situation v-inverse">
           <div className="v-ecran v-ecran-bord" role="img" aria-label="Écran de CapJ : une décision du journal avec sa raison et son auteur">
             <span className="v-petit">12 mars · décidé par Zahir</span>
-            <b className="v-decision-titre">Le blog passe en « Plus tard ».</b>
+            <b className="v-decision-titre">Le blog repart au backlog.</b>
             <span className="v-petit"><b>Pourquoi :</b> trois articles à écrire, aucun n'est nécessaire pour ouvrir les ventes. On les publie en avril.</span>
           </div>
           <div className="v-situation-texte">
@@ -301,7 +301,7 @@ function Apercu() {
         <div><span className="status s1">En cours <span className="n">2</span></span>{carte('Paiement en ligne', 'sel')}{carte('Formulaire de contact')}</div>
         <div><span className="status s3">Fait <span className="n">18</span></span>{carte('Maquettes validées', 'fait')}{carte('Nom de domaine', 'fait')}</div>
       </div>
-      <div className="v-decision"><b>Décision du 12 mars :</b> le blog passe en « Plus tard » pour tenir la date.</div>
+      <div className="v-decision"><b>Décision du 12 mars :</b> le blog repart au backlog pour tenir la date.</div>
     </div>
   );
 }
