@@ -3,29 +3,30 @@
 // Titre : « Une date, un tableau, une livraison à l'heure. »
 // Quatre arguments face aux gros outils : une promesse de résultat, des équipes non techniques,
 // un forfait par équipe et l'accompagnement TALA. Pas de version bêta : essai gratuit de 14 jours, prolongeable sur demande.
-import { useEffect, type ReactNode } from 'react';
+import { useEffect } from 'react';
 import { Link } from '../router';
 import { Arrow } from '../ui';
 import { LegalFooter } from './Legal';
 
-const METHODE = [
-  ['La date d\'abord', 'Compte à rebours, jours ouvrés restants et courbe d\'avancement visibles en permanence. Si le rythme décroche, CapJ vous propose de sortir un ticket du périmètre plutôt que de repousser la date.', 'horloge'],
-  ['Des garde-fous intégrés', 'Limite de tickets en cours par personne, colonnes « Plus tard » et « Parking » : les bonnes pratiques agiles sont dans l\'outil, pas dans un manuel.', 'bouclier'],
-  ['Le journal des décisions', 'Ce qui est tranché est noté, avec la raison et qui a décidé. On ne rediscute pas la même question à chaque réunion.', 'journal'],
-  ['Prêt en 10 minutes', 'Un modèle de projet, vos tickets collés d\'un coup, votre équipe invitée. En français, sans formation ni administrateur dédié.', 'eclair'],
-] as const;
-const METIERS = [
-  ['Agences', 'Tenir la date promise au client, projet après projet.'],
-  ['Événementiel', 'Un salon, un séminaire, un lancement : la date ne bouge pas.'],
-  ['Associations et collectifs', 'Coordonner bénévoles et partenaires sans outil compliqué.'],
-  ['Startups et TPE', 'Sortir un site, une application ou un produit à l\'heure.'],
+// « Pour qui » : des exemples présentés comme tels (pas de faux témoignages).
+const EXEMPLES = [
+  { jx: 'J-23 · Site du client', cls: 's1', modele: 'Développement logiciel', titre: 'Une agence de six personnes livre le site d\'un client le 3 avril.', texte: 'Le client ajoute une demande chaque semaine. Chacune est notée : acceptée, ou repoussée après la mise en ligne, avec la raison. Personne ne promet ce qui ne tiendra pas dans la date.', grand: true },
+  { jx: 'J-41 · Festival', cls: 's3', modele: 'Événement', titre: 'Une association organise son festival du 21 juin.', texte: 'Les bénévoles passent une soirée par semaine. En ouvrant CapJ, chacun voit tout de suite ce qui l\'attend.' },
+  { jx: 'J-9 · Version 1', cls: 's2', modele: 'Lancement de produit', titre: 'Une startup sort son application devant ses premiers clients.', texte: 'Trois développeurs, une designer, une date annoncée. La courbe dit chaque matin si on la tient.' },
 ];
 const ETAPES = [
   ['Créez le projet et sa date', 'Un nom, une date cible, un modèle (logiciel, lancement, événement, marketing). Le compte à rebours démarre.'],
   ['Collez vos tickets', 'Une liste, un ticket par ligne. Glissez-les ensuite de colonne en colonne, à la souris ou au clavier.'],
   ['Invitez l\'équipe', 'Associés, salariés ou freelances reçoivent un lien. Chacun voit les changements des autres en direct.'],
 ];
-const SANS = ['Pas de diagramme de Gantt', 'Pas de saisie du temps passé', 'Pas de workflow à configurer', 'Pas de champs personnalisés à l\'infini', 'Pas de langage de requête', 'Pas de prix par utilisateur'];
+// « Nos choix » : ce que CapJ ne fera pas, et pourquoi (positionnement face aux gros outils).
+const CHOIX = [
+  ['Diagramme de Gantt', 'Une date, une courbe et un tableau suffisent pour savoir si l\'on est en retard. Les dépendances en cascade, c\'est pour les chantiers de cent personnes.'],
+  ['Saisie du temps passé', 'On mesure ce qui est fini, pas les heures. Personne ne remplit de feuille de temps dans CapJ.'],
+  ['Workflows à dessiner', 'Les colonnes se renomment en deux clics. Il n\'y a pas d\'états, de transitions ni de règles à configurer.'],
+  ['Champs personnalisés à l\'infini', 'Un ticket a un titre, un responsable, un domaine, un type et une taille. On n\'a jamais eu besoin de plus.'],
+  ['Prix par utilisateur', 'Accueillir un freelance pour deux semaines ne doit pas faire monter la facture.'],
+];
 // Prix validés le 3 décembre 2026 (HT, par mois, par organisation).
 const OFFRES = [
   { nom: 'Démarrage', prix: '19 €', annuel: '190 €', membres: 'Jusqu\'à 5 membres', projets: '3 projets actifs' },
@@ -44,17 +45,6 @@ const FAQ = [
 ];
 const CONTACT = 'mailto:contact@tala-solution.com?subject=CapJ%20-%20D%C3%A9marrage%20accompagn%C3%A9';
 
-const ICONES: Record<string, ReactNode> = {
-  horloge: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2M9 2h6" /></>,
-  bouclier: <path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z" />,
-  journal: <><path d="M4 4h12l4 4v12H4z" /><path d="M8 12h8M8 16h5" /></>,
-  eclair: <path d="M13 2L4 14h7l-1 8 9-12h-7z" />,
-};
-const Icone = ({ nom }: { nom: string }) => (
-  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{ICONES[nom]}</svg>
-);
-
-// Boutons au style de tala-solution.com (« B4 ») : pilule, texte en gras, chevron qui s'allonge en flèche au survol.
 const Essai = ({ className = 'v-btn v-btn-violet' }: { className?: string }) => (
   <Link href="/inscription" className={className}>Essayer 14 jours gratuitement<Arrow /></Link>
 );
@@ -96,28 +86,97 @@ export function Landing() {
         </div>
       </section>
 
-      <section id="methode" className="v-large v-section">
+      {/* La méthode : des situations vécues, chacune avec un fragment d'écran de CapJ (illustration). */}
+      <section id="methode" className="v-large v-section v-methode">
         <div className="v-texte">
           <span className="v-surtitre">La méthode CapJ</span>
-          <h2 className="v-h2">Tout ce qu'il faut pour tenir une date. Rien de plus.</h2>
+          <h2 className="v-h2">Ce que CapJ fait quand la date approche.</h2>
         </div>
-        <div className="v-cartes">
-          {METHODE.map(([titre, texte, icone], i) => (
-            <div key={titre} className={`v-carte-fonction c${i}`}>
-              <span className="v-ic"><Icone nom={icone} /></span><h3>{titre}</h3><p>{texte}</p>
+
+        <div className="v-situation v-situation-une">
+          <div className="v-situation-texte">
+            <span className="v-jour">J-18</span>
+            <h3>La courbe décroche.</h3>
+            <p>Deux jours de suite au-dessus du rythme prévu. CapJ vous le signale et vous demande quoi sortir du périmètre. La date, elle, ne bouge pas.</p>
+          </div>
+          <div className="v-ecran" role="img" aria-label="Écran de CapJ : courbe d'avancement au-dessus du rythme idéal et bandeau proposant de sortir un ticket du périmètre">
+            <div className="v-ecran-tete"><b>Avancement · Lancement du site</b><span>12 tickets restants</span></div>
+            <svg aria-hidden="true" viewBox="0 0 420 130" width="100%" height="130" fill="none">
+              <path d="M10 14 L410 120" stroke="#D5DBE5" strokeWidth="2" strokeDasharray="5 5" />
+              <path d="M10 14 C70 18 120 26 170 38 S250 58 290 70" stroke="#5B3FE0" strokeWidth="3" strokeLinecap="round" />
+              <circle cx="290" cy="70" r="5" fill="#D9488F" />
+              <text x="300" y="64" fontSize="11" fill="#B0306F" fontWeight="700">2 jours au-dessus</text>
+            </svg>
+            <div className="v-alerte-rose">
+              <span className="v-point" aria-hidden="true" />
+              <div><b>Le rythme ne suffit plus pour tenir le 14 mars.</b> Sortir un ticket du périmètre ?
+                <span className="v-choix"><span>Blog → Plus tard</span><span>Newsletter → Plus tard</span></span>
+              </div>
             </div>
-          ))}
+          </div>
         </div>
+
+        <div className="v-situation">
+          <div className="v-ecran v-ecran-bord" role="img" aria-label="Écran de CapJ : alerte indiquant que Souad a trois tickets en cours pour une limite de deux">
+            <span className="status s1">En cours <span className="n">5</span></span>
+            <div className="v-carte">Paiement en ligne</div>
+            <div className="v-carte">Formulaire de contact</div>
+            <div className="v-carte v-carte-alerte"><span>Page tarifs</span><b>Souad : 3 en cours, limite 2</b></div>
+          </div>
+          <div className="v-situation-texte">
+            <h3>Personne ne court cinq lièvres à la fois.</h3>
+            <p>Au troisième ticket « en cours », CapJ prévient. Rien n'est bloqué, mais tout le monde le voit.</p>
+          </div>
+        </div>
+
+        <div className="v-situation v-inverse">
+          <div className="v-ecran v-ecran-bord" role="img" aria-label="Écran de CapJ : une décision du journal avec sa raison et son auteur">
+            <span className="v-petit">12 mars · décidé par Zahir</span>
+            <b className="v-decision-titre">Le blog passe en « Plus tard ».</b>
+            <span className="v-petit"><b>Pourquoi :</b> trois articles à écrire, aucun n'est nécessaire pour ouvrir les ventes. On les publie en avril.</span>
+          </div>
+          <div className="v-situation-texte">
+            <h3>« On avait dit quoi, déjà ? »</h3>
+            <p>La réponse est dans le journal : ce qui a été décidé, pourquoi, et par qui. La discussion ne repart pas de zéro à chaque réunion.</p>
+          </div>
+        </div>
+
+        <div className="v-situation">
+          <div className="v-ecran v-ecran-nuit" role="img" aria-label="Écran de CapJ : une liste collée, un ticket par ligne, qui devient huit tickets">
+            <span>Maquette de la page d'accueil</span><span>Inscription et connexion</span><span>Paiement en ligne</span><span>Pages légales</span><span className="v-gris-txt">…</span>
+            <span className="v-ajoutes">8 tickets ajoutés</span>
+          </div>
+          <div className="v-situation-texte">
+            <h3>Lundi, 9 h : le projet est prêt.</h3>
+            <p>Vous collez votre liste, un ticket par ligne. Vous invitez l'équipe. C'est tout.</p>
+          </div>
+        </div>
+
+        <figure className="v-fondateur">
+          <span className="v-initiales" aria-hidden="true">ZK</span>
+          <div>
+            <blockquote>« CapJ est né du tableau qu'on utilisait chez TALA pour tenir nos propres dates. On en a gardé les règles qui marchaient, et rien d'autre. »</blockquote>
+            <figcaption>Zahir Kali, fondateur de TALA</figcaption>
+          </div>
+        </figure>
       </section>
 
       <section className="v-gris">
         <div className="v-large v-section">
           <div className="v-texte">
             <span className="v-surtitre">Pour qui</span>
-            <h2 className="v-h2">Pensé pour les équipes qui ne sont pas des informaticiens.</h2>
-            <p>Pas besoin d'un chef de projet ni d'un vocabulaire technique. Des modèles prêts à l'emploi préparent colonnes, domaines et types de tickets : développement logiciel, lancement de produit, événement, marketing.</p>
+            <h2 className="v-h2">Des équipes qui ont une date, et pas de chef de projet.</h2>
+            <p>Trois exemples parmi d'autres. Aucun n'a besoin de savoir ce qu'est un « sprint ».</p>
           </div>
-          <ul className="v-metiers">{METIERS.map(([t, d]) => <li key={t}><h3>{t}</h3><p>{d}</p></li>)}</ul>
+          <div className="v-exemples">
+            {EXEMPLES.map((e) => (
+              <article key={e.jx} className={`v-exemple${e.grand ? ' grand' : ''}`}>
+                <div className="row"><span className={`status ${e.cls}`}>{e.jx}</span><span className="status s0">Modèle « {e.modele} »</span></div>
+                <h3>{e.titre}</h3>
+                <p>{e.texte}</p>
+              </article>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -132,12 +191,16 @@ export function Landing() {
         </div>
       </section>
 
-      <section className="v-large v-deux-col">
+      <section className="v-large v-section">
         <div className="v-texte">
-          <h2 className="v-h2">Ce que CapJ ne fera pas, volontairement.</h2>
-          <p>Chaque fonction ajoutée est un réglage de plus à apprendre. Nous préférons rester simples.</p>
+          <span className="v-surtitre">Nos choix</span>
+          <h2 className="v-h2">Ce que vous ne trouverez pas dans CapJ.</h2>
+          <p>On nous les demandera. On dira non, et voici pourquoi.</p>
         </div>
-        <ul className="v-sans">{SANS.map((s) => <li key={s}>{s}</li>)}</ul>
+        <ul className="v-choix-liste">
+          {CHOIX.map(([non, raison]) => <li key={non}><s>{non}</s><span>{raison}</span></li>)}
+        </ul>
+        <p className="v-texte-p">Si votre équipe a besoin de tout ça, les grands outils de gestion de projet le font très bien. CapJ fait autre chose : vous aider à livrer à la date prévue.</p>
       </section>
 
       <section id="tarifs" className="v-gris">
