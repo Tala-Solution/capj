@@ -513,7 +513,8 @@ button.lien.lien-danger { color: var(--danger); }
 .vitrine .v-nav a { color: var(--v-gris); } .vitrine .v-nav a:hover { color: #5B3FE0; }
 .v-hero { display: flex; flex-wrap: wrap; gap: 56px; align-items: center; padding-top: 72px; padding-bottom: 80px; }
 .v-hero-texte { flex: 1 1 460px; display: flex; flex-direction: column; gap: 24px; }
-.v-hero h1 { margin: 0; font-size: clamp(2.8rem, 6vw, 4.5rem); line-height: 1.02; letter-spacing: -0.045em; font-weight: 800; }
+.v-hero h1 { margin: 0; font-size: clamp(2.5rem, 5vw, 3.75rem); line-height: 1.02; letter-spacing: -0.045em; font-weight: 800; }
+.v-hero h1 .v-accent { color: #5B3FE0; }
 .v-intro { margin: 0; font-size: 1.1875rem; line-height: 1.6; color: var(--v-gris); max-width: 540px; }
 .v-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .v-note { margin: 0; font-size: .875rem; color: #697386; }

@@ -1,5 +1,6 @@
 // Page vitrine (adresse « / » pour les visiteurs non connectés) : maquette V1 « La date d'abord », fond clair.
 // Message central (décidé le 3 décembre 2026) : CapJ fait livrer à l'heure, ce n'est pas qu'un outil.
+// Titre : « Une date, un tableau, une livraison à l'heure. »
 // Quatre arguments face aux gros outils : une promesse de résultat, des équipes non techniques,
 // un forfait par équipe et l'accompagnement TALA. Pas de version bêta : essai gratuit de 30 jours.
 import { useEffect, type ReactNode } from 'react';
@@ -53,7 +54,7 @@ const Essai = ({ className = 'v-btn v-btn-violet' }: { className?: string }) => 
 );
 
 export function Landing() {
-  useEffect(() => { document.title = 'CapJ – Livrez à l\'heure'; }, []);
+  useEffect(() => { document.title = 'CapJ – Une date, un tableau, une livraison à l\'heure'; }, []);
 
   return (
     <div className="vitrine">
@@ -71,8 +72,8 @@ export function Landing() {
       <section id="contenu" className="v-hero v-large">
         <div className="v-hero-texte">
           <span className="v-badge">Plus qu'un outil : une méthode pour tenir vos dates</span>
-          <h1>Livrez à l'heure.</h1>
-          <p className="v-intro">CapJ aide les petites équipes à tenir la date promise : un tableau, un compte à rebours et des décisions notées. Quand ça dérape, on ajuste le périmètre, pas la date. Prêt en 10 minutes, en français.</p>
+          <h1>Une date, un tableau, <span className="v-accent">une livraison à l'heure.</span></h1>
+          <p className="v-intro">CapJ aide les petites équipes à tenir la date promise : compte à rebours, décisions notées, et quand ça dérape, on ajuste le périmètre, pas la date. Prêt en 10 minutes, en français.</p>
           <div className="v-actions"><Essai /><a href="#methode" className="v-lien">Découvrir la méthode →</a></div>
           <p className="v-note">30 jours d'essai · Sans engagement · Un prix par équipe, pas par personne</p>
         </div>
