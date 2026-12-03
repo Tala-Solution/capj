@@ -44,7 +44,7 @@ Le code ne dépend d'aucune bibliothèque Stripe : `server/stripe.ts` appelle l'
 2. Installer la [Stripe CLI](https://docs.stripe.com/stripe-cli), puis :
    ```
    stripe login
-   stripe listen --forward-to localhost:3000/api/stripe/webhook
+   stripe listen --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed --forward-to localhost:3000/api/stripe/webhook
    ```
    La commande affiche un secret `whsec_…`. Le copier dans `STRIPE_WEBHOOK_SECRET`, puis relancer `npm run dev`.
 3. Dans Stripe › Paramètres › Facturation › Portail client, cliquer une fois sur **Enregistrer**. Le bouton « Moyen de paiement et factures » en a besoin.
