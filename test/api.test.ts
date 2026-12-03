@@ -567,7 +567,7 @@ function fakeStripe() {
   const subs: Record<string, StripeObject> = {};
   let n = 0;
   const client: StripeClient = {
-    async get(path, params) {
+    async get(path: string, params?: Json) {
       calls.push({ method: 'GET', path, params });
       if (path === '/prices') return { data: prices.filter((p) => params?.lookup_keys?.includes(p.lookup_key)) };
       if (path.startsWith('/products/')) throw new StripeError('No such product', 404);
@@ -576,7 +576,7 @@ function fakeStripe() {
       if (path.startsWith('/subscriptions/')) return subs[path.split('/').pop()!];
       throw new Error(`GET ${path} non simulé`);
     },
-    async post(path, params) {
+    async post(path: string, params?: Json) {
       calls.push({ method: 'POST', path, params });
       if (path === '/prices') { const p = { id: `price_${++n}`, ...params }; prices.push(p); return p; }
       if (path === '/customers') return { id: 'cus_test', ...params };
