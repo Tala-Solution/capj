@@ -15,6 +15,7 @@ import { ProfilePage } from './pages/Profile';
 import { TrashPage } from './pages/Trash';
 import { FeedbackPage } from './pages/Feedback';
 import { DevMailsPage } from './pages/DevMails';
+import { Landing } from './pages/Landing';
 
 const PUBLIC = ['/connexion', '/inscription', '/mot-de-passe-oublie', '/reinitialiser', '/invitation'];
 const TABS: ProjectTab[] = ['tableau', 'pilotage', 'decisions', 'regles', 'reglages'];
@@ -54,7 +55,8 @@ export function App() {
   const { me, org, dev } = session;
   // Redirections : connexion requise, déjà connecté, organisation à créer.
   let redirect: string | null = null;
-  if (!me && !PUBLIC.includes(path)) redirect = '/connexion' + (path !== '/' ? `?suite=${encodeURIComponent(path + location.search)}` : '');
+  // Visiteur non connecté : la page vitrine sur « / », la connexion ailleurs.
+  if (!me && path !== '/' && !PUBLIC.includes(path)) redirect = `/connexion?suite=${encodeURIComponent(path + location.search)}`;
   else if (me && ['/connexion', '/inscription'].includes(path)) redirect = '/';
   else if (me && !org && !['/bienvenue', '/invitation', '/profil', '/retours'].includes(path) && !path.startsWith('/dev')) redirect = '/bienvenue';
   if (redirect) {
@@ -72,7 +74,7 @@ export function App() {
   else if (path === '/reinitialiser') page = <Reset token={loc.search.get('token') || ''} />;
   else if (path === '/invitation') page = <InvitationPage token={loc.search.get('token') || ''} />;
   else if (path === '/bienvenue') page = <Welcome />;
-  else if (path === '/') page = <ProjectsPage key={loc.key} />;
+  else if (path === '/') page = me ? <ProjectsPage key={loc.key} /> : <Landing />;
   else if ((m = path.match(/^\/projets\/(\d+)(?:\/(\w+))?$/)) && TABS.includes((m[2] || 'tableau') as ProjectTab)) {
     page = <ProjectPage key={m[1]} id={Number(m[1])} tab={(m[2] || 'tableau') as ProjectTab} params={loc.search} />;
   } else if (path === '/equipe') page = <TeamPage key={loc.key} />;

@@ -13,8 +13,21 @@ const out = process.argv[3] || '/tmp';
   a.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   const stamp = Date.now();
   const email = `zahir${stamp}@tala.fr`;
+  // Page vitrine pour un visiteur non connecté, puis inscription depuis son bouton.
+  await a.goto(base + '/');
+  await a.waitForSelector('.vitrine h1');
+  await a.screenshot({ path: `${out}/0-vitrine.png`, fullPage: true });
+  const mobile = await ctxA.newPage();
+  await mobile.setViewportSize({ width: 360, height: 780 });
+  await mobile.goto(base + '/');
+  await mobile.waitForSelector('.vitrine h1');
+  const vOverflow = await mobile.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  if (vOverflow > 1) throw new Error(`vitrine : débordement horizontal de ${vOverflow}px sur mobile`);
+  await mobile.screenshot({ path: `${out}/0-vitrine-mobile.png`, fullPage: true });
+  await mobile.close();
+  await a.click('.v-entete >> text=Essayer gratuitement');
+  await a.waitForURL('**/inscription');
   // P1
-  await a.goto(base + '/inscription');
   await a.fill('input[name=name]', 'Zahir');
   await a.fill('input[name=email]', email);
   await a.fill('input[name=password]', 'motdepasse1');
