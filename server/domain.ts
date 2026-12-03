@@ -9,7 +9,7 @@ export const PLANS: Record<PlanKey, Plan> = {
   equipe:    { label: 'Équipe',    members: 15, projects: Infinity, price: 39 },
   structure: { label: 'Structure', members: 30, projects: Infinity, price: 79 },
 };
-export const TRIAL_DAYS = 30;
+export const TRIAL_DAYS = 14; // décidé le 3 décembre 2026 (prolongation possible sur demande)
 export const READONLY_RETENTION_DAYS = 90;
 // Rappel avant le renouvellement d'un abonnement annuel : entre 3 mois et 1 mois avant l'échéance
 // (information sur la reconduction tacite, art. L215-1 et L215-3 du code de la consommation).

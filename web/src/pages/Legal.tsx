@@ -96,7 +96,7 @@ export function Cgu() {
       </ul>
 
       <h2>4. Essai gratuit</h2>
-      <p>Toute nouvelle organisation bénéficie d'un essai gratuit de 30 jours, sans carte bancaire, limité à 5 membres et 1 projet actif. À la fin de l'essai sans abonnement, l'organisation passe en lecture seule : les données restent consultables et sont conservées 90 jours.</p>
+      <p>Toute nouvelle organisation bénéficie d'un essai gratuit de 14 jours, sans carte bancaire, limité à 5 membres et 1 projet actif. L'essai peut être prolongé une fois, de 14 jours, sur demande écrite à <Mail />. À la fin de l'essai sans abonnement, l'organisation passe en lecture seule : les données restent consultables et sont conservées 90 jours.</p>
 
       <h2>5. Offres, prix et paiement</h2>
       <ul>

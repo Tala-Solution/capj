@@ -2,7 +2,7 @@
 // Message central (décidé le 3 décembre 2026) : CapJ fait livrer à l'heure, ce n'est pas qu'un outil.
 // Titre : « Une date, un tableau, une livraison à l'heure. »
 // Quatre arguments face aux gros outils : une promesse de résultat, des équipes non techniques,
-// un forfait par équipe et l'accompagnement TALA. Pas de version bêta : essai gratuit de 30 jours.
+// un forfait par équipe et l'accompagnement TALA. Pas de version bêta : essai gratuit de 14 jours, prolongeable sur demande.
 import { useEffect, type ReactNode } from 'react';
 import { Link } from '../router';
 import { Arrow } from '../ui';
@@ -38,7 +38,8 @@ const FAQ = [
   ['Puis-je résilier à tout moment ?', 'Oui. En paiement mensuel, il n\'y a aucun engagement : vous résiliez en un clic depuis la page Abonnement, sans frais. L\'abonnement reste actif jusqu\'à la fin du mois déjà payé.'],
   ['Comment fonctionne le paiement annuel ?', 'Vous payez 10 mois pour 12, d\'avance. L\'année en cours n\'est pas remboursable, mais vous gardez l\'accès jusqu\'à son terme. L\'abonnement se renouvelle automatiquement : nous vous prévenons par e-mail 45 jours avant l\'échéance, et vous pouvez vous y opposer jusqu\'à la veille, sans frais.'],
   ['Pouvons-nous récupérer nos données ?', 'Oui. Un admin peut exporter à tout moment toutes les données de son organisation.'],
-  ['Que se passe-t-il à la fin de l\'essai ?', 'Sans abonnement, votre espace passe en lecture seule et vos données sont conservées 90 jours.'],
+  ['Que se passe-t-il à la fin de l\'essai ?', 'Sans abonnement, votre espace passe en lecture seule et vos données sont conservées 90 jours : rien n\'est perdu si vous choisissez une offre plus tard.'],
+  ['14 jours ne suffisent pas à mon équipe ?', 'Écrivez-nous à contact@tala-solution.com : nous prolongeons volontiers l\'essai de 14 jours, le temps que toute l\'équipe ait pu juger sur un vrai projet.'],
   ['Des freelances peuvent-ils participer ?', 'Oui : invitez-les par e-mail comme collaborateurs. Ils comptent dans le nombre de membres de votre offre.'],
 ];
 const CONTACT = 'mailto:contact@tala-solution.com?subject=CapJ%20-%20D%C3%A9marrage%20accompagn%C3%A9';
@@ -55,7 +56,7 @@ const Icone = ({ nom }: { nom: string }) => (
 
 // Boutons au style de tala-solution.com (« B4 ») : pilule, texte en gras, chevron qui s'allonge en flèche au survol.
 const Essai = ({ className = 'v-btn v-btn-violet' }: { className?: string }) => (
-  <Link href="/inscription" className={className}>Essayer 30 jours gratuitement<Arrow /></Link>
+  <Link href="/inscription" className={className}>Essayer 14 jours gratuitement<Arrow /></Link>
 );
 
 export function Landing() {
@@ -80,7 +81,7 @@ export function Landing() {
           <h1>Une date, un tableau, <span className="v-accent">une livraison à l'heure.</span></h1>
           <p className="v-intro">CapJ aide les petites équipes à tenir la date promise : compte à rebours, décisions notées, et quand ça dérape, on ajuste le périmètre, pas la date. Prêt en 10 minutes, en français.</p>
           <div className="v-actions"><Essai /><a href="#methode" className="v-btn v-btn-lien">Découvrir la méthode<Arrow /></a></div>
-          <p className="v-note">30 jours d'essai · Sans engagement · Un prix par équipe, pas par personne</p>
+          <p className="v-note">14 jours d'essai · Sans engagement · Un prix par équipe, pas par personne</p>
         </div>
         <Apercu />
       </section>
@@ -143,7 +144,7 @@ export function Landing() {
         <div className="v-large v-section">
           <div className="v-texte">
             <h2 className="v-h2">Un prix par équipe, pas par personne.</h2>
-            <p>Votre équipe grandit, votre facture ne change pas à chaque arrivée. 30 jours d'essai gratuit, puis paiement mensuel sans engagement, ou annuel avec 2 mois offerts. Prix hors taxes.</p>
+            <p>Votre équipe grandit, votre facture ne change pas à chaque arrivée. 14 jours d'essai gratuit, puis paiement mensuel sans engagement, ou annuel avec 2 mois offerts. Prix hors taxes.</p>
           </div>
           <div className="v-offres">
             {OFFRES.map((o) => (

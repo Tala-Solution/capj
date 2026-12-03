@@ -40,7 +40,7 @@ export function Login({ params }: { params: URLSearchParams }) {
         <Button type="submit" primary style={fullWidth}>Se connecter</Button>
       </Form>
       <p className="small center"><Link href="/mot-de-passe-oublie">Mot de passe oublié ?</Link></p>
-      <p className="small center">Pas encore de compte ? <Link href={`/inscription${location.search}`}>Essai gratuit 30 jours</Link></p>
+      <p className="small center">Pas encore de compte ? <Link href={`/inscription${location.search}`}>Essai gratuit 14 jours</Link></p>
     </AuthShell>
   );
 }
@@ -48,7 +48,7 @@ export function Login({ params }: { params: URLSearchParams }) {
 export function Signup({ params }: { params: URLSearchParams }) {
   return (
     <AuthShell title="Créer un compte">
-      <p className="muted">Une date, un tableau, des décisions notées. Essai gratuit de 30 jours, sans carte bancaire.</p>
+      <p className="muted">Une date, un tableau, des décisions notées. Essai gratuit de 14 jours, sans carte bancaire.</p>
       <Form onSubmit={async (f) => {
         checkConfirm(f, 'password', 'password_confirm');
         await api('POST', '/api/auth/signup', { name: val(f, 'name'), email: val(f, 'email'), password: val(f, 'password') });
