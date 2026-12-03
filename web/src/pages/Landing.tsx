@@ -5,6 +5,7 @@
 // un forfait par équipe et l'accompagnement TALA. Pas de version bêta : essai gratuit de 30 jours.
 import { useEffect, type ReactNode } from 'react';
 import { Link } from '../router';
+import { Arrow } from '../ui';
 
 const METHODE = [
   ['La date d\'abord', 'Compte à rebours, jours ouvrés restants et courbe d\'avancement visibles en permanence. Si le rythme décroche, CapJ vous propose de sortir un ticket du périmètre plutôt que de repousser la date.', 'horloge'],
@@ -49,8 +50,9 @@ const Icone = ({ nom }: { nom: string }) => (
   <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{ICONES[nom]}</svg>
 );
 
+// Boutons au style de tala-solution.com (« B4 ») : pilule, texte en gras, chevron qui s'allonge en flèche au survol.
 const Essai = ({ className = 'v-btn v-btn-violet' }: { className?: string }) => (
-  <Link href="/inscription" className={className}>Essayer 30 jours gratuitement</Link>
+  <Link href="/inscription" className={className}>Essayer 30 jours gratuitement<Arrow /></Link>
 );
 
 export function Landing() {
@@ -66,7 +68,7 @@ export function Landing() {
         </nav>
         <span className="spacer" />
         <Link href="/connexion" className="v-lien">Se connecter</Link>
-        <Link href="/inscription" className="v-btn v-btn-violet v-btn-petit">Essayer gratuitement</Link>
+        <Link href="/inscription" className="v-btn v-btn-violet v-btn-petit">Essayer gratuitement<Arrow /></Link>
       </header>
 
       <section id="contenu" className="v-hero v-large">
@@ -74,7 +76,7 @@ export function Landing() {
           <span className="v-badge">Plus qu'un outil : une méthode pour tenir vos dates</span>
           <h1>Une date, un tableau, <span className="v-accent">une livraison à l'heure.</span></h1>
           <p className="v-intro">CapJ aide les petites équipes à tenir la date promise : compte à rebours, décisions notées, et quand ça dérape, on ajuste le périmètre, pas la date. Prêt en 10 minutes, en français.</p>
-          <div className="v-actions"><Essai /><a href="#methode" className="v-lien">Découvrir la méthode →</a></div>
+          <div className="v-actions"><Essai /><a href="#methode" className="v-btn v-btn-lien">Découvrir la méthode<Arrow /></a></div>
           <p className="v-note">30 jours d'essai · Sans engagement · Un prix par équipe, pas par personne</p>
         </div>
         <Apercu />
@@ -146,7 +148,7 @@ export function Landing() {
                 <div className="row"><h3>{o.nom}</h3>{o.vedette && <span className="v-badge v-badge-petit">Le plus choisi</span>}</div>
                 <div className="v-prix">{o.prix}<span> HT / mois</span></div>
                 <p>{o.membres}<br />{o.projets}</p>
-                <Essai className={`v-btn ${o.vedette ? 'v-btn-violet' : 'v-btn-contour'}`} />
+                <Essai />
               </div>
             ))}
           </div>
@@ -162,7 +164,7 @@ export function Landing() {
         <ul className="v-accomp">
           <li><h3>Démarrage accompagné</h3><p>Une demi-journée avec votre équipe : premier projet, date cible, règles du jeu et premières décisions.</p></li>
           <li><h3>Ateliers méthode</h3><p>Pour les équipes qui veulent aller plus loin : prioriser, tenir un périmètre, mener des points courts.</p></li>
-          <li className="v-accomp-cta"><p>En option, sur devis.</p><a href={CONTACT} className="v-btn v-btn-contour">Nous contacter</a></li>
+          <li className="v-accomp-cta"><p>En option, sur devis.</p><a href={CONTACT} className="v-btn v-btn-violet">Nous contacter<Arrow /></a></li>
         </ul>
       </section>
 
