@@ -165,7 +165,7 @@ export function Landing() {
         <div className="v-large v-section">
           <div className="v-texte">
             <span className="v-surtitre">Pour qui</span>
-            <h2 className="v-h2">Des équipes qui ont une date, et pas de chef de projet.</h2>
+            <h2 className="v-h2">Des équipes qui ont une date.</h2>
             <p>Trois exemples parmi d'autres. Aucun n'a besoin de savoir ce qu'est un « sprint ».</p>
           </div>
           <div className="v-exemples">
