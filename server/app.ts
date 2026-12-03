@@ -543,7 +543,8 @@ export function createApp(opts: AppOptions = {}) {
       if (!(e instanceof StripeError)) throw e;
       console.error('Stripe :', e.status, e.code, e.message);
       if (e.status === 402) fail(402, `Paiement refusé : ${e.message}`);
-      fail(502, 'Le service de paiement ne répond pas comme prévu. Réessayez dans un instant ; si cela persiste, écrivez-nous.');
+      fail(502, 'Le service de paiement ne répond pas comme prévu. Réessayez dans un instant ; si cela persiste, écrivez-nous.'
+        + (dev ? ` [Stripe ${e.status}${e.code ? ` ${e.code}` : ''} : ${e.message}]` : '')); // détail visible en développement seulement
     }
   }
   const customerId = (x: unknown): string | null => (typeof x === 'string' ? x : (x as StripeObject | null)?.id ?? null);
@@ -703,6 +704,9 @@ export function createApp(opts: AppOptions = {}) {
       const trialEnd = c.org.sub_status === 'trial' && c.org.trial_ends_at - now() > 49 * 3600 * 1000 ? Math.floor(c.org.trial_ends_at / 1000) : undefined;
       const session = await stripe.post('/checkout/sessions', {
         mode: 'subscription', customer: await stripeCustomer(c), client_reference_id: String(c.org.id), locale: 'fr',
+        // TALA reste le vendeur (TVA 20 % appliquée par CapJ) : le « Managed Payments » de Stripe (Stripe vendeur à notre
+        // place, TVA de chaque pays gérée par Stripe, frais en plus) est activé par défaut sur les nouveaux comptes, on le coupe.
+        managed_payments: { enabled: false },
         line_items: [{ price, quantity: 1 }],
         subscription_data: { metadata: { org_id: c.org.id }, default_tax_rates: [await stripeTaxRate()], trial_end: trialEnd },
         metadata: { org_id: c.org.id },
