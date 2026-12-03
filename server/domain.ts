@@ -6,8 +6,8 @@ export interface Plan { label: string; members: number; projects: number; price:
 export const PLANS: Record<PlanKey, Plan> = {
   essai:     { label: 'Essai',     members: 5,  projects: 1,        price: 0 },
   demarrage: { label: 'Démarrage', members: 5,  projects: 3,        price: 19 },
-  equipe:    { label: 'Équipe',    members: 15, projects: Infinity, price: 49 },
-  structure: { label: 'Structure', members: 30, projects: Infinity, price: 89 },
+  equipe:    { label: 'Équipe',    members: 15, projects: Infinity, price: 39 },
+  structure: { label: 'Structure', members: 30, projects: Infinity, price: 79 },
 };
 export const TRIAL_DAYS = 30;
 export const READONLY_RETENTION_DAYS = 90;
