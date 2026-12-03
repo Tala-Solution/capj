@@ -58,7 +58,7 @@ export function Signup({ params }: { params: URLSearchParams }) {
         <Field label="E-mail"><input name="email" type="email" autoComplete="email" defaultValue={params.get('email') || ''} /></Field>
         <Field label="Mot de passe" hint="8 caractères minimum."><input name="password" type="password" autoComplete="new-password" minLength={8} /></Field>
         <Field label="Confirmer le mot de passe"><input name="password_confirm" type="password" autoComplete="new-password" /></Field>
-        <p className="small muted">En créant un compte, vous acceptez les conditions générales et la politique de confidentialité.</p>
+        <p className="small muted">En créant un compte, vous acceptez les <a href="/cgu" target="_blank" rel="noopener">conditions générales d'utilisation</a> et la <a href="/confidentialite" target="_blank" rel="noopener">politique de confidentialité</a>.</p>
         <Button type="submit" primary style={fullWidth}>Créer mon compte</Button>
       </Form>
       <p className="small center">Déjà inscrit ? <Link href={`/connexion${location.search}`}>Se connecter</Link></p>

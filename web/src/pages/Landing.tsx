@@ -6,6 +6,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Link } from '../router';
 import { Arrow } from '../ui';
+import { LegalFooter } from './Legal';
 
 const METHODE = [
   ['La date d\'abord', 'Compte à rebours, jours ouvrés restants et courbe d\'avancement visibles en permanence. Si le rythme décroche, CapJ vous propose de sortir un ticket du périmètre plutôt que de repousser la date.', 'horloge'],
@@ -212,13 +213,7 @@ export function Landing() {
         </div>
       </section>
 
-      <footer className="v-pied v-large">
-        <span className="v-marque-texte">CapJ</span>
-        <span>Une solution <a href="https://tala-solution.com" rel="noopener">TALA</a></span>
-        <span className="spacer" />
-        <a href="mailto:contact@tala-solution.com">Contact</a>
-        <Link href="/connexion">Se connecter</Link>
-      </footer>
+      <LegalFooter />
     </div>
   );
 }

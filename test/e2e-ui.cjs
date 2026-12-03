@@ -25,6 +25,13 @@ const out = process.argv[3] || '/tmp';
   if (vOverflow > 1) throw new Error(`vitrine : débordement horizontal de ${vOverflow}px sur mobile`);
   await mobile.screenshot({ path: `${out}/0-vitrine-mobile.png`, fullPage: true });
   await mobile.close();
+  // Pages légales accessibles depuis le pied de page, sans être connecté.
+  for (const [lien, titre] of [['Mentions légales', 'Mentions légales'], ['CGU', "Conditions générales d'utilisation"], ['Confidentialité', 'Politique de confidentialité']]) {
+    await a.click(`.v-pied >> text=${lien}`);
+    await a.waitForSelector(`.legal h1:has-text("${titre}")`);
+  }
+  await a.screenshot({ path: `${out}/0-cgu.png`, fullPage: true });
+  await a.goto(base + '/');
   await a.click('.v-entete >> text=Essayer gratuitement');
   await a.waitForURL('**/inscription');
   // P1

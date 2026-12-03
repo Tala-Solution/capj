@@ -16,8 +16,11 @@ import { TrashPage } from './pages/Trash';
 import { FeedbackPage } from './pages/Feedback';
 import { DevMailsPage } from './pages/DevMails';
 import { Landing } from './pages/Landing';
+import { Cgu, Confidentialite, MentionsLegales } from './pages/Legal';
 
 const PUBLIC = ['/connexion', '/inscription', '/mot-de-passe-oublie', '/reinitialiser', '/invitation'];
+// Pages légales : accessibles à tous, connecté ou non, sans redirection.
+const LEGAL = ['/mentions-legales', '/cgu', '/confidentialite'];
 const TABS: ProjectTab[] = ['tableau', 'pilotage', 'decisions', 'regles', 'reglages'];
 
 export function App() {
@@ -56,7 +59,8 @@ export function App() {
   // Redirections : connexion requise, déjà connecté, organisation à créer.
   let redirect: string | null = null;
   // Visiteur non connecté : la page vitrine sur « / », la connexion ailleurs.
-  if (!me && path !== '/' && !PUBLIC.includes(path)) redirect = `/connexion?suite=${encodeURIComponent(path + location.search)}`;
+  if (LEGAL.includes(path)) redirect = null;
+  else if (!me && path !== '/' && !PUBLIC.includes(path)) redirect = `/connexion?suite=${encodeURIComponent(path + location.search)}`;
   else if (me && ['/connexion', '/inscription'].includes(path)) redirect = '/';
   else if (me && !org && !['/bienvenue', '/invitation', '/profil', '/retours'].includes(path) && !path.startsWith('/dev')) redirect = '/bienvenue';
   if (redirect) {
@@ -68,7 +72,10 @@ export function App() {
   const ctx: Session = { ...session, refresh: load };
   let page: ReactNode;
   let m: RegExpMatchArray | null;
-  if (path === '/connexion') page = <Login params={loc.search} />;
+  if (path === '/mentions-legales') page = <MentionsLegales />;
+  else if (path === '/cgu') page = <Cgu />;
+  else if (path === '/confidentialite') page = <Confidentialite />;
+  else if (path === '/connexion') page = <Login params={loc.search} />;
   else if (path === '/inscription') page = <Signup params={loc.search} />;
   else if (path === '/mot-de-passe-oublie') page = <Forgot />;
   else if (path === '/reinitialiser') page = <Reset token={loc.search.get('token') || ''} />;
