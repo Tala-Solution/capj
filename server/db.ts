@@ -67,6 +67,16 @@ const MIGRATIONS: [name: string, sql: string][] = [
       'reste dans le backlog.', 'reste en réserve.'),
       '(il retourne au backlog).', '(il retourne en réserve).')
       WHERE rules LIKE '%backlog%';`],
+  // Rattrapage : des colonnes repliées « Parking » ou « Plus tard » ont survécu aux migrations du 2 décembre
+  // (celles-ci ne visaient que les colonnes hors périmètre). Toute colonne repliée portant ces noms est
+  // supprimée ; ses éventuels tickets, même dans la corbeille, passent en réserve (sans cap, première colonne).
+  ['2026-12-03-parking-restant', `
+    UPDATE tickets t SET cap_id = NULL, done_at = NULL,
+      column_id = (SELECT c2.id FROM columns c2 WHERE c2.project_id = t.project_id AND c2.folded = 0 ORDER BY c2.position LIMIT 1)
+      WHERE t.column_id IN (SELECT id FROM columns WHERE name IN ('Parking', 'Plus tard') AND folded = 1)
+        AND EXISTS (SELECT 1 FROM columns c3 WHERE c3.project_id = t.project_id AND c3.folded = 0);
+    DELETE FROM columns c WHERE c.name IN ('Parking', 'Plus tard') AND c.folded = 1
+      AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.column_id = c.id);`],
 ];
 
 export type Param = string | number | boolean | null | undefined | Buffer;
