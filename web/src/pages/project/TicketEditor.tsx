@@ -125,7 +125,7 @@ export function TicketEditor({ ticket: t, board, can, reload, onClose, onDeleted
             {canDelete && <button type="button" className="lien-danger" onClick={() => { void remove(); }}>Supprimer le ticket</button>}
             <span className="spacer" />
             <span className="small muted">Ctrl + Entrée pour enregistrer</span>
-            <Button ghost onClick={() => { if (beforeClose()) { saved.current = true; form.current?.closest('dialog')?.close(); } }}>Annuler</Button>
+            <Button ghost onClick={async () => { if (await beforeClose()) { saved.current = true; form.current?.closest('dialog')?.close(); } }}>Annuler</Button>
             <Button type="submit" primary noArrow>Enregistrer</Button>
           </div>
         </Form>
