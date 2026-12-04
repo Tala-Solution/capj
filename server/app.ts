@@ -552,7 +552,9 @@ export function createApp(opts: AppOptions = {}) {
   // clé de recherche (capj_<offre>_<rythme>) : rien à configurer à la main dans le tableau de bord Stripe.
   const priceIds = new Map<string, string>();
   async function stripePrice(plan: PlanKey, cycle: 'mensuel' | 'annuel'): Promise<string> {
-    const key = `capj_${plan}_${cycle}`;
+    // Le montant fait partie de la clé : un changement de tarif crée de nouveaux prix Stripe ; les abonnés en cours
+    // gardent l'ancien prix jusqu'à ce qu'ils changent d'offre.
+    const key = `capj_${plan}_${cycle}_${Math.round(D.planPrice(plan, cycle) * 100)}`;
     const known = priceIds.get(key);
     if (known) return known;
     const found = await stripe!.get('/prices', { lookup_keys: [key], active: true, limit: 1 });
