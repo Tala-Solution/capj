@@ -20,8 +20,8 @@
 -- =============================================================================
 DO $$
 DECLARE
-  v_email     text    := 'client@exemple.fr';  -- ← adresse e-mail d'un admin de la société
-  v_confirmer boolean := false;                -- ← false : aperçu seulement ; true : suppression définitive
+  v_email     text    := 'kalizahir@yahoo.fr';  -- ← adresse e-mail d'un admin de la société
+  v_confirmer boolean := true;                -- ← false : aperçu seulement ; true : suppression définitive
 
   v_orgs   int[];
   v_users  int[];
