@@ -65,12 +65,21 @@ export function Landing() {
         <div className="v-capture">
           <figure>
             <div className="v-navigateur" aria-hidden="true"><span /><span /><span /><em>capj.fr/projets/lancement-du-site</em></div>
-            <img src="/vitrine/tableau.webp" width="2240" height="1400" fetchPriority="high"
-              alt="Le tableau de CapJ : un projet à J-42, sa réserve et ses colonnes À faire, En cours, À tester et Fait" />
+            {/* Animation en boucle : une carte glisse de « En cours » à « Fait » et le compteur passe à 19 / 29.
+                Trois vraies captures superposées (avant, pendant, après) + la carte et un curseur qui se déplacent. */}
+            <div className="v-ecran">
+              <img src="/vitrine/tableau.webp" width="2240" height="1400" fetchPriority="high"
+                alt="Le tableau de CapJ : un projet à J-42, sa réserve et ses colonnes À faire, En cours, À tester et Fait. Une carte glisse de En cours à Fait et le compteur passe à 19 tickets faits sur 29." />
+              <img className="v-anim v-anim-pendant" src="/vitrine/tableau-pendant.webp" width="2240" height="1400" alt="" aria-hidden="true" />
+              <img className="v-anim v-anim-apres" src="/vitrine/tableau-apres.webp" width="2240" height="1400" alt="" aria-hidden="true" />
+              <img className="v-anim v-anim-carte" src="/vitrine/carte.webp" width="379" height="207" alt="" aria-hidden="true" />
+              <span className="v-anim v-anim-compteur" aria-hidden="true" />
+              <svg className="v-anim v-anim-curseur" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6 1.6L10 19z" fill="#0A2540" stroke="#FFFFFF" strokeWidth="1.5" strokeLinejoin="round" /></svg>
+              <span className="v-bulle v-bulle-3">Glissez une carte : c'est noté</span>
+            </div>
           </figure>
           <span className="v-bulle v-bulle-1">Le compte à rebours, toujours sous les yeux</span>
           <span className="v-bulle v-bulle-2">La réserve : les idées sans date</span>
-          <span className="v-bulle v-bulle-3">Glissez une carte : c'est noté</span>
         </div>
       </section>
 

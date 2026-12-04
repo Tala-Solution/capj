@@ -567,14 +567,46 @@ button.lien.lien-danger { color: var(--danger); }
 .vitrine .v-btn-contour:hover { background: #F2EFFF; }
 .v-capture { position: relative; max-width: 1120px; margin: 48px auto 0; padding: 0 32px; }
 .v-capture figure { margin: 0; border-radius: 16px 16px 0 0; overflow: hidden; background: #FFFFFF; box-shadow: 0 30px 80px rgba(10, 37, 64, .18), 0 0 0 1px #E3E6EF; }
-.v-capture img { display: block; width: 100%; height: auto; }
+.v-ecran > img:not(.v-anim) { display: block; width: 100%; height: auto; }
 .v-navigateur { height: 36px; background: #F1F3F8; display: flex; align-items: center; gap: 7px; padding: 0 14px; }
 .v-navigateur span { width: 11px; height: 11px; border-radius: 50%; background: #E3E6EF; }
 .v-navigateur em { margin-left: 16px; font-style: normal; font-size: .75rem; color: #5A6478; background: #FFFFFF; border-radius: 6px; padding: 4px 12px; }
 .v-bulle { position: absolute; border-radius: 12px; padding: 10px 14px; font-size: .875rem; font-weight: 600; box-shadow: 0 10px 24px rgba(10, 37, 64, .2); }
 .v-bulle-1 { top: 74px; right: 0; background: #0A2540; color: #FFFFFF; }
 .v-bulle-2 { top: 300px; left: 0; background: #FFFFFF; color: #0A2540; box-shadow: 0 10px 24px rgba(10, 37, 64, .12), 0 0 0 1px #E3E6EF; }
-.v-bulle-3 { top: 380px; right: 150px; background: #5B3FE0; color: #FFFFFF; }
+.v-bulle-3 { top: 41%; left: 60%; background: #5B3FE0; color: #FFFFFF; white-space: nowrap; }
+/* Animation du héros (boucle de 9 s) : positions en % de la capture 1280 × 800 */
+.v-ecran { position: relative; container-type: inline-size; }
+.v-anim { position: absolute; pointer-events: none; opacity: 0; animation: 9s ease-in-out infinite both; }
+.v-anim-pendant, .v-anim-apres { inset: 0; width: 100%; height: 100%; animation-timing-function: steps(1, end); }
+.v-anim-pendant { animation-name: v-pendant; }
+.v-anim-apres { animation-name: v-apres; animation-timing-function: linear; }
+.v-anim-carte { width: 16.91%; height: auto; border-radius: .9cqw; left: 42.38%; top: 52.79%; transform-origin: 30% 30%; animation-name: v-carte; box-shadow: 0 1.6cqw 3cqw rgba(10, 37, 64, .28); }
+.v-anim-curseur { width: 1.9cqw; height: 1.9cqw; left: 50%; top: 58%; animation-name: v-curseur; filter: drop-shadow(0 .2cqw .3cqw rgba(10, 37, 64, .35)); }
+.v-anim-compteur { left: 78.1%; top: 13.2%; width: 14.6%; height: 4.9%; border-radius: 999px; box-shadow: 0 0 0 .25cqw #D9488F; animation-name: v-compteur; }
+@keyframes v-pendant { 0%, 12% { opacity: 0; } 12.1%, 32% { opacity: 1; } 32.1%, 100% { opacity: 0; } }
+@keyframes v-apres { 0%, 31.9% { opacity: 0; } 32%, 84% { opacity: 1; } 94%, 100% { opacity: 0; } }
+@keyframes v-carte {
+  0%, 11.9% { opacity: 0; left: 42.38%; top: 52.79%; transform: none; }
+  12% { opacity: 1; left: 42.38%; top: 52.79%; transform: none; }
+  14% { transform: scale(1.04) rotate(-2deg); }
+  22% { left: 61.5%; top: 50.6%; }
+  30% { left: 80.59%; top: 52.79%; transform: scale(1.04) rotate(-2deg); }
+  31.9% { opacity: 1; left: 80.59%; top: 52.79%; transform: none; }
+  32%, 100% { opacity: 0; left: 80.59%; top: 52.79%; }
+}
+@keyframes v-curseur {
+  0% { opacity: 0; left: 62%; top: 80%; }
+  9%, 12% { opacity: 1; left: 50%; top: 58%; transform: none; }
+  13% { transform: scale(.85); }
+  22% { left: 69.1%; top: 55.8%; }
+  30% { left: 88.2%; top: 58%; transform: scale(.85); }
+  33% { transform: none; }
+  42% { opacity: 1; left: 88.2%; top: 58%; }
+  50%, 100% { opacity: 0; left: 90%; top: 64%; }
+}
+@keyframes v-compteur { 0%, 33% { opacity: 0; transform: scale(.92); } 37% { opacity: 1; transform: none; } 55% { opacity: 1; } 66%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .v-anim { display: none; } }
 .v-chiffres { list-style: none; margin: 0 auto; padding-top: 40px; padding-bottom: 40px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; text-align: center; }
 .v-chiffres b { display: block; font-size: 2.75rem; font-weight: 800; letter-spacing: -0.03em; }
 .v-chiffres span { font-size: .9375rem; color: #C9D3DE; }
