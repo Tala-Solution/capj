@@ -12,6 +12,14 @@ import { fmtDate, plural, todayIso } from '../../util';
 type Can = { write: boolean; admin: boolean };
 
 export const openCaps = (board: Board): Cap[] => board.caps.filter((c) => !c.closed_at);
+
+// Clôture d'un cap par rapport à sa date cible : « 6 j avant la cible », « à la date cible », « 2 j après la cible ».
+const closedDay = (closedAt: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date(closedAt));
+export function closingGap(cap: Cap): string {
+  if (!cap.closed_at) return '';
+  const days = Math.round((Date.parse(`${cap.target_date}T12:00:00Z`) - Date.parse(`${closedDay(cap.closed_at)}T12:00:00Z`)) / 86_400_000);
+  return days > 0 ? `${days} j avant la cible` : days < 0 ? `${-days} j après la cible` : 'à la date cible';
+}
 // Cap ouvert qui suit un cap donné (pour la clôture et la sortie d'un ticket).
 export function nextOpenCap(board: Board, capId: number | null): Cap | null {
   const open = openCaps(board);
@@ -40,10 +48,10 @@ export function CapsStrip({ board, viewCapId, onSelect, can, reload }: {
           const over = cap.target_date > target;
           // Repère « date cible du projet », placé avant le premier cap qui la dépasse.
           const marker = over && (i === 0 || board.caps[i - 1].target_date <= target);
-          const state = cap.closed_at ? `✓ Clôturé · ${fmtDate(cap.target_date)}`
+          const state = cap.closed_at ? `✓ Clôturé le ${fmtDate(cap.closed_at)}`
             : cap.active ? `● En cours · ${fmtDate(cap.target_date)} · ${countdown(cap.target_date)}`
               : `À venir · ${fmtDate(cap.target_date)}`;
-          const figures = cap.closed_at ? `${plural(cap.done, 'fait')}${cap.left_count ? ` · ${cap.left_count} reporté${cap.left_count > 1 ? 's' : ''}` : ''}`
+          const figures = cap.closed_at ? `${plural(cap.done, 'fait')}${cap.left_count ? ` · ${cap.left_count} reporté${cap.left_count > 1 ? 's' : ''}` : ''} · ${closingGap(cap)}`
             : cap.active ? `${cap.done} / ${cap.total} faits` : `${plural(cap.total, "ticket")} prévu${cap.total > 1 ? "s" : ""}`;
           const cls = ['cap-chip', cap.active && 'active', cap.closed_at && 'closed', over && 'depasse', cap.id === viewCapId && 'selected'].filter(Boolean).join(' ');
           return (
@@ -59,7 +67,7 @@ export function CapsStrip({ board, viewCapId, onSelect, can, reload }: {
               )}
               <div role="listitem" className={cls}>
                 <button type="button" className="cap-main" aria-pressed={cap.id === viewCapId} onClick={() => onSelect(cap.id)}
-                  title={cap.description ? `${cap.name} : ${cap.description}` : `Afficher ${cap.name} dans le tableau`}>
+                  title={[cap.description ? `${cap.name} : ${cap.description}` : `Afficher ${cap.name} dans le tableau`, cap.closed_at && `Date cible : ${fmtDate(cap.target_date)}`].filter(Boolean).join('\n')}>
                   <span className="cap-etat">{state}</span>
                   <span className="cap-nom">{cap.name}</span>
                   <span className="cap-chiffres">{figures}</span>
@@ -134,7 +142,7 @@ function CapDialog({ board, cap, reload, onClose, onCloseCap, onCreated }: {
         <Field label="Description (facultatif)" hint="Ce que ce cap doit livrer, en une ou deux phrases. Elle s'affiche au-dessus du tableau.">
           <textarea name="description" rows={3} maxLength={1000} defaultValue={cap?.description ?? ''} placeholder="Ex. : les demandes sont gérées de bout en bout, pièces jointes comprises." />
         </Field>
-        <Field label="Date cible" hint={cap?.closed_at ? 'Cap clôturé : sa date ne change plus.' : 'Le cap commence au lendemain du cap précédent.'}>
+        <Field label="Date cible" hint={cap?.closed_at ? `Cap clôturé le ${fmtDate(cap.closed_at)} (${closingGap(cap)}) : sa date cible ne change plus.` : 'Le cap commence au lendemain du cap précédent.'}>
           <DatePicker name="target_date" value={date} onChange={setDate} required disabled={!!cap?.closed_at} min={board.project.start_date} />
         </Field>
         {overrun > 0 && (

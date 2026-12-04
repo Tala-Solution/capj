@@ -10,6 +10,7 @@ import { InlineAdd, NewTicketDialog } from './NewTicket';
 import { Avatar, Button, useToast } from '../../ui';
 import { domainClass, statusClass } from './colors';
 import type { TabProps } from './ProjectPage';
+import { fmtDate } from '../../util';
 
 const EMPTY: Filters = { assignee: '', domain: '', type: '', text: '' };
 const byPosition = (a: Ticket, b: Ticket) => a.position - b.position;
@@ -303,7 +304,7 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId, onEdit
       {viewCap?.description && (
         <p className="cap-description"><b>{viewCap.name}</b> · {viewCap.description}</p>
       )}
-      {viewCap?.closed_at && <p className="notice small">{viewCap.name} est clôturé : vous consultez son bilan. Les tickets non faits ont été reportés.</p>}
+      {viewCap?.closed_at && <p className="notice small">{viewCap.name} est clôturé depuis le {fmtDate(viewCap.closed_at)} : vous consultez son bilan. Les tickets non faits ont été reportés.</p>}
       {!viewCap && <p className="notice small">Aucun cap : ajoutez un cap (un nom et une date) dans la frise pour planifier des tickets.</p>}
       <div className="board-zone">
         {backlogEl}
