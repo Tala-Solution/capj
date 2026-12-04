@@ -12,7 +12,7 @@ export interface CurrentOrg {
   id: number; name: string; logo: string | null; role: Role; plan: string;
   sub_status: 'trial' | 'active'; trial_ends_at: number; read_only: boolean;
 }
-export interface MeResponse { user: User | null; orgs?: OrgSummary[]; org?: CurrentOrg | null; dev?: boolean; is_product_admin?: boolean }
+export interface MeResponse { user: User | null; orgs?: OrgSummary[]; org?: CurrentOrg | null; dev?: boolean }
 
 export interface ProjectSummary {
   id: number; name: string; description: string; start_date: string; target_date: string; archived: boolean;
@@ -88,10 +88,4 @@ export interface Billing {
   invoices: { id: number; number: string; plan: string; cycle: string; amount_ht: number; created_at: string; pdf_url: string | null }[];
 }
 
-export type FeedbackType = 'suggestion' | 'bug' | 'question' | 'autre';
-export type FeedbackStatus = 'nouveau' | 'en_cours' | 'traite';
-export interface Feedback {
-  id: number; type: FeedbackType; rating: number | null; message: string; page: string; status: FeedbackStatus; created_at: string;
-  user_name?: string | null; user_email?: string | null; org_name?: string | null; internal_note?: string;
-}
 export interface Mail { id: number; to_email: string; subject: string; body: string; created_at: string; status: 'simulé' | 'en cours' | 'envoyé' | 'échec'; error: string | null }

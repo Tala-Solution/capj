@@ -12,7 +12,7 @@ import { fail, HttpError, Router, readJson, readRaw, parseCookies, sendJson, ser
 import { createStripe, invoiceSubscription, StripeError, subPeriodEnd, verifyWebhook, type StripeClient, type StripeObject } from './stripe.ts';
 import { createFileStore, sniffImage } from './storage.ts';
 import type {
-  AttachmentRow, Body, CapRow, ColumnRow, CommentRow, Ctx, DecisionRow, DomainRow, FeedbackRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
+  AttachmentRow, Body, CapRow, ColumnRow, CommentRow, Ctx, DecisionRow, DomainRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
   InvoiceRow, LoginAttemptRow, ResetTokenRow, Role, SessionRow, TicketRow, UserRow,
 } from './types.ts';
 
@@ -24,8 +24,6 @@ export interface AppOptions {
   databaseUrl?: string;
   publicDir?: string;
   secureCookies?: boolean;
-  productAdmins?: string[];
-  feedbackEmail?: string;
   mailer?: Mailer | null; // null : aucun envoi réel (tests)
   // Paiement : « demo » = paiement simulé (carte 4242, développement) ; « beta » = bêta gratuite, sans paiement
   // (pas de lecture seule en fin d'essai, limites de l'offre Équipe) ; « stripe » = paiement réel par Stripe
@@ -62,10 +60,6 @@ export function createApp(opts: AppOptions = {}) {
   const dev = opts.dev ?? process.env.NODE_ENV !== 'production';
   const baseUrl = opts.baseUrl || process.env.APP_URL || 'http://localhost:3000';
   const now = opts.now || (() => Date.now());
-  // Équipe produit (accès à tous les retours) et adresse qui reçoit les nouveaux retours.
-  const productAdmins = (opts.productAdmins ?? String(process.env.ADMIN_PRODUIT_EMAILS || '').split(','))
-    .map((e: string) => e.trim().toLowerCase()).filter(Boolean);
-  const feedbackEmail = opts.feedbackEmail ?? process.env.RETOURS_EMAIL ?? '';
   const envPaiement = ['demo', 'beta', 'stripe'].includes(String(process.env.PAIEMENT)) ? process.env.PAIEMENT as 'demo' | 'beta' | 'stripe' : null;
   const paiement: 'demo' | 'beta' | 'stripe' = opts.paiement ?? envPaiement ?? (dev ? 'demo' : 'beta');
   const beta = paiement === 'beta';
@@ -315,7 +309,7 @@ export function createApp(opts: AppOptions = {}) {
       org = { id: o.id, name: o.name, logo: o.logo, role: current.role, plan: o.plan, sub_status: o.sub_status, trial_ends_at: o.trial_ends_at, read_only: isReadOnly(o) };
     }
     const u = await one<UserRow>('SELECT * FROM users WHERE id = ?', me.id);
-    return { user: publicUser(u), orgs, org, dev, is_product_admin: isProductAdmin(u) };
+    return { user: publicUser(u), orgs, org, dev };
   });
 
   router.add('PATCH', '/api/me', async (ctx) => {
@@ -1639,73 +1633,6 @@ export function createApp(opts: AppOptions = {}) {
     }
     return out;
   }
-
-  // ===================================================================
-  // RETOURS UTILISATEURS
-  // Tout utilisateur connecté peut envoyer un retour et suivre les siens.
-  // La vue de tous les retours est réservée à l'équipe produit (ADMIN_PRODUIT_EMAILS dans .env).
-  // ===================================================================
-  const FEEDBACK_TYPES: Record<string, string> = { suggestion: 'Suggestion', bug: 'Problème / bug', question: 'Question', autre: 'Autre' };
-  const FEEDBACK_STATUS = ['nouveau', 'en_cours', 'traite'];
-  const isProductAdmin = (u: UserRow | null) => !!u && productAdmins.includes(String(u.email).toLowerCase());
-  function requireProductAdmin(ctx: Ctx): UserRow {
-    const u = requireUser(ctx);
-    if (!isProductAdmin(u)) fail(403, "Réservé à l'équipe produit.");
-    return u;
-  }
-
-  router.add('POST', '/api/feedback', async (ctx) => {
-    const u = requireUser(ctx);
-    const b = ctx.body;
-    if (!FEEDBACK_TYPES[b.type]) fail(400, 'Choisissez le type de retour.');
-    const rating = b.rating === null || b.rating === undefined || b.rating === '' ? null : Number(b.rating);
-    if (rating !== null && !(Number.isInteger(rating) && rating >= 1 && rating <= 5)) fail(400, 'La note doit être comprise entre 1 et 5.');
-    const message = String(b.message || '').trim();
-    if (message.length < 5) fail(400, 'Décrivez votre retour en quelques mots.');
-    if (message.length > 5000) fail(400, 'Message trop long (5 000 caractères maximum).');
-    const page = String(b.page || '').slice(0, 120);
-    // Limite anti-abus : 10 retours par heure et par utilisateur.
-    const recent = (await count("SELECT COUNT(*) n FROM feedback WHERE user_id = ? AND created_at > now() - interval '1 hour'", u.id));
-    if (recent >= 10) fail(429, 'Merci pour tous ces retours ! Réessayez dans une heure.');
-    const orgId = u.current_org_id && (await membership(u.id, u.current_org_id)) ? u.current_org_id : null;
-    const r = await run('INSERT INTO feedback (user_id, org_id, type, rating, message, page, contact_ok) VALUES (?,?,?,?,?,?,?)',
-      u.id, orgId, b.type, rating, message, page, b.contact_ok === false ? 0 : 1);
-    if (feedbackEmail) {
-      const org = orgId ? (await getOrg(orgId)).name : '—';
-      await sendMail(feedbackEmail, `[CapJ] ${FEEDBACK_TYPES[b.type]}${rating ? ` (${rating}/5)` : ''} – ${u.name}`,
-        `Nouveau retour n° ${r.lastInsertRowid}\n\nType : ${FEEDBACK_TYPES[b.type]}\nNote : ${rating ? `${rating}/5` : 'non donnée'}\nÉcran : ${page || 'non précisé'}\n`
-        + `De : ${u.name}${b.contact_ok === false ? ' (ne souhaite pas être recontacté)' : ` <${u.email}>`}\nOrganisation : ${org}\n\n${message}\n\nTous les retours : ${baseUrl}/retours`);
-    }
-    return { id: r.lastInsertRowid };
-  });
-
-  router.add('GET', '/api/feedback/mine', async (ctx) => {
-    const u = requireUser(ctx);
-    return { feedback: await all('SELECT id, type, rating, message, page, status, created_at FROM feedback WHERE user_id = ? ORDER BY id DESC LIMIT 50', u.id) };
-  });
-
-  router.add('GET', '/api/feedback', async (ctx) => {
-    requireProductAdmin(ctx);
-    const status = ctx.query.get('status') || '', type = ctx.query.get('type') || '';
-    const rows = await all(`SELECT f.*, u.name AS user_name, u.email AS user_email, o.name AS org_name
-      FROM feedback f LEFT JOIN users u ON u.id = f.user_id LEFT JOIN orgs o ON o.id = f.org_id
-      WHERE (? = '' OR f.status = ?) AND (? = '' OR f.type = ?) ORDER BY f.id DESC LIMIT 500`, status, status, type, type);
-    const stats = await one<{ total: number; nouveaux: number; moyenne: number | null; notes: number }>(`SELECT COUNT(*) total, COUNT(*) FILTER (WHERE status = 'nouveau') nouveaux, ROUND(AVG(rating)::numeric, 1) moyenne, COUNT(rating) notes FROM feedback`);
-    // L'e-mail n'est montré que si la personne accepte d'être recontactée.
-    return { feedback: rows.map((f) => ({ ...f, user_email: f.contact_ok ? f.user_email : null })), stats };
-  });
-
-  router.add('PATCH', '/api/feedback/:id', async (ctx) => {
-    requireProductAdmin(ctx);
-    const f = await one<FeedbackRow>('SELECT * FROM feedback WHERE id = ?', Number(ctx.params.id));
-    if (!f) fail(404, 'Retour introuvable.');
-    if (ctx.body.status !== undefined) {
-      if (!FEEDBACK_STATUS.includes(ctx.body.status)) fail(400, 'Statut inconnu.');
-      await run('UPDATE feedback SET status = ? WHERE id = ?', ctx.body.status, f.id);
-    }
-    if (ctx.body.internal_note !== undefined) await run('UPDATE feedback SET internal_note = ? WHERE id = ?', String(ctx.body.internal_note).slice(0, 5000), f.id);
-    return { ok: true };
-  });
 
   // ===================================================================
   // OUTILS DE DÉVELOPPEMENT (désactivés en production)

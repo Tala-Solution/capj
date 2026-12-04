@@ -326,14 +326,10 @@ dialog .dbody { padding: 18px; overflow: auto; max-height: calc(92vh - 60px); }
   .topbar > .muted.small, .topbar a[title="Mon profil"] .small { display: none; }
   .topbar .nav { order: 10; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; gap: 18px; scrollbar-width: none; }
   .topbar .nav a { white-space: nowrap; }
-  .topbar .lien-avis { font-size: .8125rem; padding: 4px 10px; }
   .edition .droite { max-width: none; }
   .countdown { font-size: 1.6rem; }
 }
 
-/* Retours utilisateurs */
-.lien-avis { font-weight: 600; font-size: .9375rem; color: var(--accent); text-decoration: none; padding: 6px 12px; border-radius: var(--rayon-pilule); border: 1px solid var(--accent-border); }
-.lien-avis:hover, .lien-avis.active { background: var(--accent-soft); }
 .legende { font-weight: 600; font-size: .88rem; margin-bottom: 6px; }
 .choix { display: flex; flex-wrap: wrap; gap: 8px; }
 .choix-pilule { margin: 0; font-weight: 600; cursor: pointer; }

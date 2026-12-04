@@ -7,7 +7,6 @@ export interface Session {
   org: CurrentOrg | null;
   orgs: OrgSummary[];
   dev: boolean;
-  productAdmin: boolean;
   refresh: () => Promise<void>;
 }
 

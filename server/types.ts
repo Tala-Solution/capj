@@ -59,10 +59,6 @@ export interface DecisionRow {
   id: number; org_id: number; project_id: number; text: string; reason: string; decider_id: number | null;
   author_id: number; decided_at: string; deleted_at: number | null;
 }
-export interface FeedbackRow {
-  id: number; user_id: number | null; org_id: number | null; type: string; rating: number | null; message: string;
-  page: string; contact_ok: number; status: string; internal_note: string; created_at: string;
-}
 export interface InvoiceRow { id: number; org_id: number; number: string; plan: PlanKey; cycle: Cycle; amount_ht: number; created_at: string; pdf_url: string | null }
 
 // Corps JSON d'une requête : validé champ par champ dans chaque route.

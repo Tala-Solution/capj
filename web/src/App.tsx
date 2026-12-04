@@ -13,7 +13,6 @@ import { TeamPage } from './pages/Team';
 import { BillingPage } from './pages/Billing';
 import { ProfilePage } from './pages/Profile';
 import { TrashPage } from './pages/Trash';
-import { FeedbackPage } from './pages/Feedback';
 import { DevMailsPage } from './pages/DevMails';
 import { Landing } from './pages/Landing';
 import { Cgu, Confidentialite, MentionsLegales } from './pages/Legal';
@@ -32,7 +31,7 @@ export function App() {
 
   const load = useCallback(async () => {
     const r = await api<MeResponse>('GET', '/api/me');
-    setSession({ me: r.user, org: r.org ?? null, orgs: r.orgs ?? [], dev: !!r.dev, productAdmin: !!r.is_product_admin });
+    setSession({ me: r.user, org: r.org ?? null, orgs: r.orgs ?? [], dev: !!r.dev });
     // Thème clair par défaut (pages publiques comprises).
     document.documentElement.dataset.theme = r.user?.theme || 'clair';
   }, []);
@@ -62,7 +61,7 @@ export function App() {
   if (LEGAL.includes(path)) redirect = null;
   else if (!me && path !== '/' && !PUBLIC.includes(path)) redirect = `/connexion?suite=${encodeURIComponent(path + location.search)}`;
   else if (me && ['/connexion', '/inscription'].includes(path)) redirect = '/';
-  else if (me && !org && !['/bienvenue', '/invitation', '/profil', '/retours'].includes(path) && !path.startsWith('/dev')) redirect = '/bienvenue';
+  else if (me && !org && !['/bienvenue', '/invitation', '/profil'].includes(path) && !path.startsWith('/dev')) redirect = '/bienvenue';
   if (redirect) {
     // On ne redirige qu'avec une session à jour (sinon : attente de la relecture en cours).
     if (loadedKey === loc.key) queueMicrotask(() => navigate(redirect!, true));
@@ -91,7 +90,6 @@ export function App() {
     );
   } else if (path === '/profil') page = <ProfilePage />;
   else if (path === '/corbeille') page = <TrashPage key={loc.key} />;
-  else if (path === '/retours') page = <FeedbackPage />;
   else if (path === '/dev/mails' && dev) page = <DevMailsPage key={loc.key} />;
   else page = <NotFound />;
 

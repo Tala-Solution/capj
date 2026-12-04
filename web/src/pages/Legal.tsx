@@ -169,7 +169,6 @@ export function Confidentialite() {
         <li><b>Organisation :</b> nom, membres et leurs rôles, invitations, offre souscrite et factures.</li>
         <li><b>Contenus :</b> projets, tickets, descriptions, commentaires, décisions, pièces jointes, historique des modifications.</li>
         <li><b>Données techniques :</b> date du dernier accès, et les journaux nécessaires à la sécurité et au bon fonctionnement du service.</li>
-        <li><b>Retours :</b> les messages envoyés depuis la page Retours.</li>
       </ul>
       <p>Les numéros de carte bancaire sont saisis directement sur la page de paiement de Stripe, notre prestataire de paiement : CapJ ne les voit ni ne les conserve.</p>
       <h2>Finalités et bases légales</h2>

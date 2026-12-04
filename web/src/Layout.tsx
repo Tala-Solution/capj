@@ -5,7 +5,7 @@ import { Link, navigate } from './router';
 import { useSession } from './session';
 import { Avatar, Button, useToast } from './ui';
 
-export type Section = 'projets' | 'equipe' | 'abonnement' | 'corbeille' | 'mails' | 'retours' | 'profil' | '';
+export type Section = 'projets' | 'equipe' | 'abonnement' | 'corbeille' | 'mails' | 'profil' | '';
 
 // wide : la page occupe toute la largeur de l'écran (page projet), sans la largeur maximale habituelle.
 export function Layout({ active = '', wide = false, children }: { active?: Section; wide?: boolean; children: ReactNode }) {
@@ -73,7 +73,6 @@ export function Layout({ active = '', wide = false, children }: { active?: Secti
           </nav>
         )}
         <span className="spacer" />
-        <Link href="/retours" className={`lien-avis ${active === 'retours' ? 'active' : ''}`}>Donner mon avis</Link>
         <Link href="/profil" className="row" style={{ textDecoration: 'none', color: 'inherit' }} title="Mon profil">
           <Avatar name={me?.name} colorKey={me?.id} /><span className="small">{me?.name}</span>
         </Link>
