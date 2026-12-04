@@ -12,7 +12,7 @@ import { LegalFooter } from './Legal';
 const OFFRES = [
   { nom: 'Démarrage', prix: '14 €', annuel: '140 €', membres: 'Jusqu\'à 5 membres', projets: '3 projets actifs' },
   { nom: 'Équipe', prix: '29 €', annuel: '290 €', membres: 'Jusqu\'à 15 membres', projets: 'Projets illimités', vedette: true },
-  { nom: 'Structure', prix: '59 €', annuel: '590 €', membres: 'Jusqu\'à 30 membres', projets: 'Projets illimités' },
+  { nom: 'Structure', prix: '54 €', annuel: '540 €', membres: 'Jusqu\'à 30 membres', projets: 'Projets illimités' },
 ];
 const FAQ = [
   ['Pour quels projets ?', 'Tout projet qui a une date : un logiciel ou un site, le lancement d\'un produit, un événement, une campagne, un déménagement. Chaque projet a ses propres colonnes, domaines et types de tickets.'],

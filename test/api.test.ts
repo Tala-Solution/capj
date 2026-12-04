@@ -399,7 +399,7 @@ test('Abonnement : mensuel résiliable à l\'échéance, rappel avant renouvelle
   assert.equal((await c.call('POST', '/api/org/billing/subscribe', { plan: 'structure', cycle: 'annuel', card: '4242424242424242' })).status, 200);
   b = (await c.call('GET', '/api/org/billing')).data;
   assert.equal(b.read_only, false);
-  assert.equal(b.invoices[0].amount_ht, 590, 'annuel = 10 mois');
+  assert.equal(b.invoices[0].amount_ht, 540, 'annuel = 10 mois');
   const notices = async () => (await c.call('GET', '/api/dev/mails')).data.mails
     .filter((m: Json) => m.to_email === 'lea@studio.fr' && /sera renouvelé/.test(m.subject));
   await c.call('POST', '/api/dev/billing-jobs');
