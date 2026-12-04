@@ -77,6 +77,12 @@ const MIGRATIONS: [name: string, sql: string][] = [
         AND EXISTS (SELECT 1 FROM columns c3 WHERE c3.project_id = t.project_id AND c3.folded = 0);
     DELETE FROM columns c WHERE c.name IN ('Parking', 'Plus tard') AND c.folded = 1
       AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.column_id = c.id);`],
+  // L'option « Repliée » disparaît des réglages : toutes les colonnes repliées redeviennent visibles sur le tableau.
+  ['2026-12-04-colonnes-depliees', `UPDATE columns SET folded = 0 WHERE folded = 1;`],
+  // La raison d'une décision passe en texte riche (HTML) : texte existant échappé, retours à la ligne conservés.
+  ['2026-12-04-raison-decisions-html', `
+    UPDATE decisions SET reason = '<p>' || replace(replace(replace(replace(reason, '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), E'\\n', '<br>') || '</p>'
+      WHERE reason <> '';`],
 ];
 
 export type Param = string | number | boolean | null | undefined | Buffer;

@@ -5,7 +5,7 @@ import { ApiErrorPage, Layout } from '../Layout';
 import { navigate } from '../router';
 import { useSession } from '../session';
 import type { Mail } from '../types';
-import { Button, Field, Form, Loading, useLoad, useToast, val } from '../ui';
+import { useDialogs, Button, Field, Form, Loading, useLoad, useToast, val } from '../ui';
 import { fmtDateTime } from '../util';
 
 // Rend les liens cliquables (ils pointent vers cette même application).
@@ -18,6 +18,7 @@ export function DevMailsPage() {
   const { org, me } = useSession();
   const [test, setTest] = useState<{ ok: boolean; step?: string; error?: string; from?: string; to?: string } | null>(null);
   const { toast } = useToast();
+  const { confirm } = useDialogs();
   const { data, error, reload } = useLoad(() => api<{ mails: Mail[] }>('GET', '/api/dev/mails'), []);
   if (error) return <ApiErrorPage error={error} />;
   return (
@@ -27,7 +28,7 @@ export function DevMailsPage() {
         <p className="muted small">En production, ces e-mails partent par le serveur d'envoi configuré dans .env. Cette page n'existe qu'en développement.</p>
         <div className="row">
           <Button onClick={async () => { const r = await api<{ sent: number }>('POST', '/api/dev/daily-digest'); toast(`${r.sent} résumé(s) envoyé(s).`); reload(); }}>Envoyer le résumé quotidien</Button>
-          {org && <Button onClick={async () => { if (confirm("Simuler la fin de l'essai pour cette organisation ?")) { await api('POST', '/api/dev/expire-trial'); navigate('/'); } }}>Simuler la fin de l'essai</Button>}
+          {org && <Button onClick={async () => { if (await confirm({ title: "Simuler la fin de l'essai ?", message: "L'organisation passera en lecture seule.", confirmLabel: 'Simuler' })) { await api('POST', '/api/dev/expire-trial'); navigate('/'); } }}>Simuler la fin de l'essai</Button>}
         </div>
         <div className="card stack">
           <h2 style={{ margin: 0 }}>Tester l'envoi réel</h2>

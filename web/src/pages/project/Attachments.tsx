@@ -3,7 +3,7 @@
 import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { api, uploadFile } from '../../api';
 import type { Attachment } from '../../types';
-import { useLoad, useToast } from '../../ui';
+import { useDialogs, useLoad, useToast } from '../../ui';
 import { fmtDate, fmtSize } from '../../util';
 
 export interface AttachmentsHandle { addFiles(files: File[]): void; pick(): void }
@@ -34,6 +34,7 @@ interface Pending { key: number; name: string; pct: number }
 
 export function Attachments({ ticketId, editable, canRemove, version, onChanged, ref }: Props) {
   const { toast, showError } = useToast();
+  const { confirm } = useDialogs();
   const { data, reload } = useLoad(() => api<{ attachments: Attachment[]; max_bytes: number }>('GET', `/api/tickets/${ticketId}/attachments`), [ticketId, version]);
   const [pending, setPending] = useState<Pending[]>([]);
   const [over, setOver] = useState(false);
@@ -55,7 +56,7 @@ export function Attachments({ ticketId, editable, canRemove, version, onChanged,
   useImperativeHandle(ref, () => ({ addFiles: (f) => { void addFiles(f); }, pick: () => input.current?.click() }));
 
   const remove = async (a: Attachment) => {
-    if (!confirm(`Retirer la pièce jointe « ${a.name} » ?`)) return;
+    if (!(await confirm({ title: 'Retirer la pièce jointe ?', message: `« ${a.name} » sera supprimée.`, confirmLabel: 'Retirer', danger: true }))) return;
     try { await api('DELETE', `/api/attachments/${a.id}`); reload(); onChanged?.(); toast('Pièce jointe retirée.'); } catch (e) { showError(e); }
   };
 
@@ -72,7 +73,7 @@ export function Attachments({ ticketId, editable, canRemove, version, onChanged,
               <span className="nom"><b title={a.name}>{a.name}</b><span>{fmtSize(a.size)} · {a.author_name ?? 'Utilisateur supprimé'}, {fmtDate(a.created_at)}</span></span>
               <a className="icon" href={`${a.url}?download=1`} download={a.name} aria-label={`Télécharger ${a.name}`} title="Télécharger"><DownloadIcon /></a>
               {editable && canRemove(a) && (
-                <button type="button" className="icon suppr" aria-label={`Retirer ${a.name}`} title="Retirer" onClick={() => { void remove(a); }}><TrashIcon /></button>
+                <button type="button" className="icon suppr supprimer" aria-label={`Retirer ${a.name}`} title="Retirer" onClick={() => { void remove(a); }}><TrashIcon /></button>
               )}
             </li>
           ))}

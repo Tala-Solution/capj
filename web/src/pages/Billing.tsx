@@ -5,11 +5,12 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { ApiErrorPage, Layout } from '../Layout';
 import type { Billing, BillingPlan } from '../types';
-import { Button, Field, Form, Loading, Modal, Pastille, useLoad, useToast, val } from '../ui';
+import { useDialogs, Button, Field, Form, Loading, Modal, Pastille, useLoad, useToast, val } from '../ui';
 import { fmtDate, fmtTs } from '../util';
 
 export function BillingPage() {
   const { toast, showError } = useToast();
+  const { confirm } = useDialogs();
   const { data: b, error, reload } = useLoad(() => api<Billing>('GET', '/api/org/billing'), []);
   const [cycle, setCycle] = useState<'mensuel' | 'annuel' | null>(null);
   const [paying, setPaying] = useState<BillingPlan | null>(null);
@@ -36,7 +37,7 @@ export function BillingPage() {
   // Stripe : nouvel abonnement → page de paiement Stripe ; abonnement en cours → changement d'offre immédiat, au prorata.
   async function choose(p: BillingPlan) {
     if (!stripeMode) { setPaying(p); return; }
-    if (b!.sub_status === 'active' && !confirm(`Passer à l'offre ${p.label} (${c}) ? Le changement est immédiat ; la différence est facturée ou créditée au prorata sur votre moyen de paiement.`)) return;
+    if (b!.sub_status === 'active' && !(await confirm({ title: `Passer à l'offre ${p.label} (${c}) ?`, message: 'Le changement est immédiat ; la différence est facturée ou créditée au prorata sur votre moyen de paiement.', confirmLabel: "Changer d'offre" }))) return;
     setBusy(true);
     try {
       const r = await api<{ ok?: boolean; url?: string }>('POST', '/api/org/billing/subscribe', { plan: p.key, cycle: c });
@@ -67,15 +68,7 @@ export function BillingPage() {
                   ? <>Résiliation prise en compte : accès complet jusqu'au <b>{fmtTs(b.period_end)}</b>, puis lecture seule.</>
                   : <>Prochain renouvellement automatique le <b>{fmtTs(b.period_end)}</b>.</>)}
               </span>
-              <span className="row">
-                {b.cancel_at_period_end
-                  ? <Button small onClick={async () => { try { await api('POST', '/api/org/billing/resume'); toast('Résiliation annulée.'); reload(); } catch (e) { showError(e); } }}>Annuler la résiliation</Button>
-                  : <Button small danger onClick={async () => {
-                    if (!confirm(`Résilier l'abonnement ? Il reste actif jusqu'au ${b.period_end ? fmtTs(b.period_end) : 'terme de la période payée'}, sans frais ni remboursement de la période en cours.`)) return;
-                    try { await api('POST', '/api/org/billing/cancel'); toast('Résiliation enregistrée.'); reload(); } catch (e) { showError(e); }
-                  }}>Résilier</Button>}
-                {b.can_manage_payment && <Button small ghost onClick={openPortal} disabled={busy}>Moyen de paiement et factures</Button>}
-              </span>
+              {b.can_manage_payment && <span className="row"><Button small ghost onClick={openPortal} disabled={busy}>Moyen de paiement et factures</Button></span>}
             </div>
           )}
         <p className="small muted">Mensuel : sans engagement, résiliable à tout moment, effet à la fin du mois payé. Annuel : payé d'avance avec 2 mois offerts, non remboursable en cours d'année ; renouvelé automatiquement, avec un e-mail de rappel 45 jours avant l'échéance. Changement d'offre immédiat.</p>
@@ -107,6 +100,37 @@ export function BillingPage() {
             ))}</tbody></table>
           ) : <p className="muted">Aucune facture pour l'instant.</p>}
         </div>
+        {b.paiement !== 'beta' && b.sub_status !== 'ended' && !b.read_only && (
+          <div className="card stack" style={{ gap: 10 }}>
+            <h2>Résilier l'abonnement</h2>
+            {b.sub_status === 'trial' ? (
+              <p className="muted" style={{ margin: 0 }}>Vous êtes en période d'essai : il n'y a rien à résilier. Sans abonnement, l'accès passe en lecture seule
+                le {fmtTs(b.trial_ends_at)} ; vos données sont gardées 90 jours, puis supprimées.</p>
+            ) : b.cancel_at_period_end ? (
+              <>
+                <p style={{ margin: 0 }}>Résiliation prise en compte : accès complet jusqu'au <b>{b.period_end ? fmtTs(b.period_end) : 'terme de la période payée'}</b>,
+                  puis lecture seule. Vos données sont gardées 90 jours après cette date.</p>
+                <div><Button onClick={async () => { try { await api('POST', '/api/org/billing/resume'); toast('Résiliation annulée : votre abonnement continue.'); reload(); } catch (e) { showError(e); } }}>Annuler la résiliation</Button></div>
+              </>
+            ) : (
+              <>
+                <p className="muted" style={{ margin: 0 }}>Sans engagement : la résiliation prend effet à la fin de la période payée{b.period_end ? `, le ${fmtTs(b.period_end)}` : ''}.
+                  Vous gardez un accès complet jusque-là, puis l'organisation passe en lecture seule.</p>
+                <div><Button danger onClick={async () => {
+                  const ok = await confirm({
+                    title: "Résilier l'abonnement ?",
+                    message: <>Votre offre {currentLabel} reste active jusqu'au <b>{b.period_end ? fmtTs(b.period_end) : 'terme de la période payée'}</b>, sans frais
+                      ni remboursement de la période en cours. Ensuite, l'organisation passe en lecture seule et ses données sont gardées 90 jours.
+                      Vous pourrez annuler la résiliation jusqu'à cette date.</>,
+                    confirmLabel: 'Résilier', cancelLabel: 'Garder mon abonnement', danger: true,
+                  });
+                  if (!ok) return;
+                  try { await api('POST', '/api/org/billing/cancel'); toast('Résiliation enregistrée.'); reload(); } catch (e) { showError(e); }
+                }}>Résilier l'abonnement</Button></div>
+              </>
+            )}
+          </div>
+        )}
       </div>
       {paying && (
         <Modal title="Paiement" onClose={() => setPaying(null)}>

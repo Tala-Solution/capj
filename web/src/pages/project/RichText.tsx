@@ -3,7 +3,7 @@
 // Tout HTML est nettoyé par DOMPurify avant d'être affiché ou enregistré (liste blanche de balises et d'attributs).
 import DOMPurify from 'dompurify';
 import { useEffect, useImperativeHandle, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent, type ReactNode, type Ref } from 'react';
-import { useToast } from '../../ui';
+import { useDialogs, useToast } from '../../ui';
 
 // ---------- Nettoyage ----------
 const ALLOWED_TAGS = ['p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code',
@@ -58,11 +58,13 @@ export const Icon = ({ name, size = 16 }: { name: keyof typeof ICONS | string; s
 );
 
 // ---------- Éditeur ----------
-export interface RichEditorHandle { getHTML(): string; isDirty(): boolean; focus(): void }
+export interface RichEditorHandle { getHTML(): string; isDirty(): boolean; focus(): void; clear(): void }
 interface EditorProps {
   initial: string;
   label: string;
-  uploadImage: (file: File) => Promise<string>; // renvoie l'adresse de l'image enregistrée
+  uploadImage?: (file: File) => Promise<string>; // renvoie l'adresse de l'image enregistrée (absent : pas d'images)
+  placeholder?: string;
+  minimal?: boolean;                            // barre d'outils réduite (pas de titres, tableau, code)
   onAttachFiles?: (files: File[]) => void;      // fichiers non-images déposés, ou bouton « Joindre un fichier »
   onPickAttachment?: () => void;
   onSubmitShortcut?: () => void;                // Ctrl + Entrée
@@ -72,13 +74,14 @@ interface EditorProps {
 type FormatState = { bold: boolean; italic: boolean; underline: boolean; strike: boolean; block: string };
 const NO_FORMAT: FormatState = { bold: false, italic: false, underline: false, strike: false, block: 'p' };
 
-export function RichEditor({ initial, label, uploadImage, onAttachFiles, onPickAttachment, onSubmitShortcut, ref }: EditorProps) {
+export function RichEditor({ initial, label, uploadImage, placeholder = "Contexte, critères de fin, captures d'écran…", minimal = false, onAttachFiles, onPickAttachment, onSubmitShortcut, ref }: EditorProps) {
   const zone = useRef<HTMLDivElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const savedRange = useRef<Range | null>(null);
   const initialClean = useRef(sanitize(initial));
   const [fmt, setFmt] = useState<FormatState>(NO_FORMAT);
   const { toast, showError } = useToast();
+  const { ask } = useDialogs();
 
   // Contenu posé une seule fois : React ne gère pas l'intérieur de la zone éditable.
   useEffect(() => {
@@ -93,6 +96,7 @@ export function RichEditor({ initial, label, uploadImage, onAttachFiles, onPickA
     },
     isDirty: () => sanitize(zone.current?.innerHTML ?? '') !== initialClean.current,
     focus: () => zone.current?.focus(),
+    clear: () => { if (zone.current) zone.current.innerHTML = ''; initialClean.current = ''; },
   }), []);
 
   // État des boutons (gras actif, titre…) selon la position du curseur.
@@ -133,8 +137,8 @@ export function RichEditor({ initial, label, uploadImage, onAttachFiles, onPickA
     }
   };
 
-  const addLink = () => {
-    const url = window.prompt('Adresse du lien (https://…)');
+  const addLink = async () => {
+    const url = await ask({ title: 'Ajouter un lien', label: 'Adresse du lien', placeholder: 'https://…', type: 'url', confirmLabel: 'Ajouter' });
     if (!url) return;
     if (!/^(https?:\/\/|mailto:)/i.test(url.trim())) { toast('Le lien doit commencer par https:// ou mailto:', { kind: 'warn' }); return; }
     exec('createLink', url.trim());
@@ -148,6 +152,7 @@ export function RichEditor({ initial, label, uploadImage, onAttachFiles, onPickA
 
   // Images : envoyées au serveur (pièce jointe « collée »), puis insérées à l'endroit du curseur.
   const insertImages = async (files: File[]) => {
+    if (!uploadImage) { toast('Les images ne sont pas acceptées ici.', { kind: 'warn' }); return; }
     const range = savedRange.current?.cloneRange() ?? null;
     for (const f of files) {
       try {
@@ -197,19 +202,19 @@ export function RichEditor({ initial, label, uploadImage, onAttachFiles, onPickA
   const blockValue = ['h2', 'h3', 'blockquote', 'pre'].includes(fmt.block) ? fmt.block : 'p';
 
   return (
-    <div className="editeur">
-      <div className="outils" role="toolbar" aria-label="Mise en forme de la description">
+    <div className={`editeur${minimal ? " editeur-compact" : ""}`}>
+      <div className="outils" role="toolbar" aria-label={`Mise en forme : ${label}`}>
         {tool('Annuler', () => exec('undo'), <Icon name="undo" />)}
         {tool('Rétablir', () => exec('redo'), <Icon name="redo" />)}
         {sep}
-        <select aria-label="Style de paragraphe" value={blockValue} onChange={(e) => exec('formatBlock', `<${e.target.value}>`)}>
+        {!minimal && <select aria-label="Style de paragraphe" value={blockValue} onChange={(e) => exec('formatBlock', `<${e.target.value}>`)}>
           <option value="p">Paragraphe</option>
           <option value="h2">Titre</option>
           <option value="h3">Sous-titre</option>
           <option value="blockquote">Citation</option>
           <option value="pre">Code</option>
-        </select>
-        {sep}
+        </select>}
+        {!minimal && sep}
         {tool('Gras (Ctrl+B)', () => exec('bold'), <b>B</b>, fmt.bold)}
         {tool('Italique (Ctrl+I)', () => exec('italic'), <i>I</i>, fmt.italic)}
         {tool('Souligné (Ctrl+U)', () => exec('underline'), <u>U</u>, fmt.underline)}
@@ -220,21 +225,21 @@ export function RichEditor({ initial, label, uploadImage, onAttachFiles, onPickA
         {tool('Liste de cases à cocher', toggleChecklist, <Icon name="check" />)}
         {sep}
         {tool('Citation', () => exec('formatBlock', '<blockquote>'), <Icon name="quote" />)}
-        {tool('Bloc de code', () => exec('formatBlock', '<pre>'), <Icon name="code" />)}
-        {tool('Lien', addLink, <Icon name="link" />)}
-        {tool('Tableau', insertTable, <Icon name="table" />)}
-        {sep}
-        {tool('Insérer une image', () => imageInput.current?.click(), <Icon name="img" />)}
+        {!minimal && tool('Bloc de code', () => exec('formatBlock', '<pre>'), <Icon name="code" />)}
+        {tool('Lien', () => { void addLink(); }, <Icon name="link" />)}
+        {!minimal && tool('Tableau', insertTable, <Icon name="table" />)}
+        {(uploadImage || onPickAttachment) && sep}
+        {uploadImage && tool('Insérer une image', () => imageInput.current?.click(), <Icon name="img" />)}
         {onPickAttachment && tool('Joindre un fichier', onPickAttachment, <Icon name="clip" />)}
         <input ref={imageInput} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden multiple
           onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; void insertImages(f); }} />
       </div>
       <div ref={zone} className="zone rich" contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label={label}
-        data-placeholder="Contexte, critères de fin, captures d'écran…" spellCheck
+        data-placeholder={placeholder} spellCheck
         onPaste={onPaste} onDrop={onDrop} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
         onClick={onClick}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onSubmitShortcut?.(); } }} />
-      <p className="pied"><Icon name="img" size={14} />Collez une capture d'écran (Ctrl+V) ou glissez une image directement dans le texte.</p>
+      {uploadImage && <p className="pied"><Icon name="img" size={14} />Collez une capture d'écran (Ctrl+V) ou glissez une image directement dans le texte.</p>}
     </div>
   );
 }

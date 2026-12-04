@@ -4,13 +4,14 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { api } from '../../api';
 import type { TicketComment } from '../../types';
-import { Avatar, Button, useLoad, useToast } from '../../ui';
+import { useDialogs, Avatar, Button, useLoad, useToast } from '../../ui';
 import { fmtDateTime } from '../../util';
 
 export function Comments({ ticketId, canWrite, version, reload }: {
   ticketId: number; canWrite: boolean; version: number; reload: () => Promise<void>;
 }) {
   const { toast, showError } = useToast();
+  const { confirm } = useDialogs();
   const { data, reload: reloadList } = useLoad(() => api<{ comments: TicketComment[] }>('GET', `/api/tickets/${ticketId}/comments`), [ticketId, version]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -30,7 +31,7 @@ export function Comments({ ticketId, canWrite, version, reload }: {
     try { await api('PATCH', `/api/comments/${editing.id}`, { body: editing.body }); setEditing(null); await refresh(); } catch (e) { showError(e); }
   };
   const remove = async (id: number) => {
-    if (!confirm('Supprimer ce commentaire ?')) return;
+    if (!(await confirm({ title: 'Supprimer ce commentaire ?', confirmLabel: 'Supprimer', danger: true }))) return;
     try { await api('DELETE', `/api/comments/${id}`); toast('Commentaire supprimé.'); await refresh(); } catch (e) { showError(e); }
   };
   const ctrlEnter = (e: KeyboardEvent, action: () => void) => {

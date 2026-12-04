@@ -9,7 +9,7 @@ export type Section = 'projets' | 'equipe' | 'abonnement' | 'corbeille' | 'mails
 
 // wide : la page occupe toute la largeur de l'écran (page projet), sans la largeur maximale habituelle.
 export function Layout({ active = '', wide = false, children }: { active?: Section; wide?: boolean; children: ReactNode }) {
-  const { me, org, orgs, dev } = useSession();
+  const { me, org, orgs } = useSession();
   const { toast } = useToast();
   const isAdmin = org?.role === 'admin';
   // La barre reste fixée en haut ; sa hauteur réelle (elle passe sur deux lignes sur petit écran) est publiée
@@ -69,7 +69,6 @@ export function Layout({ active = '', wide = false, children }: { active?: Secti
             <NavLink href="/equipe" label="Équipe" k="equipe" />
             {isAdmin && <NavLink href="/abonnement" label="Abonnement" k="abonnement" />}
             {isAdmin && <NavLink href="/corbeille" label="Corbeille" k="corbeille" />}
-            {dev && <NavLink href="/dev/mails" label="E-mails (dév.)" k="mails" />}
           </nav>
         )}
         <span className="spacer" />

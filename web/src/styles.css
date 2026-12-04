@@ -688,3 +688,67 @@ button.lien.lien-danger { color: var(--danger); }
 .legal ul { margin: 0 0 12px; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; }
 .legal b { color: #0A2540; }
 .vitrine .legal a { color: #5B3FE0; text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---------- Confirmations de l'application (remplacent confirm() / prompt() du navigateur) ---------- */
+dialog.confirmation { width: min(460px, 92vw); }
+dialog.confirmation .dbody { padding: 24px; gap: 14px; }
+dialog.confirmation h2 { font-size: 1.25rem; }
+.confirmation-actions { justify-content: flex-end; gap: 10px; margin-top: 6px; }
+dialog.confirmation button.danger { background: var(--danger); border-color: var(--danger); color: #FFFFFF; }
+dialog.confirmation button.danger:hover { filter: brightness(.92); }
+
+/* ---------- Info-bulles d'aide ---------- */
+.field-label { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.field-label label { margin-bottom: 0; }
+.aide { position: relative; display: inline-flex; vertical-align: middle; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.aide-bouton { width: 18px; height: 18px; min-height: 0; padding: 0; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: .7rem; font-weight: 700; line-height: 1; display: inline-flex; align-items: center; justify-content: center; cursor: help; }
+.aide-bouton:hover, .aide-bouton:focus-visible { color: var(--accent); border-color: var(--accent); }
+.aide-bulle { position: absolute; z-index: 40; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); width: max-content; max-width: 280px; background: #0A2540; color: #FFFFFF; font-size: .8125rem; font-weight: 500; line-height: 1.45; padding: 8px 12px; border-radius: 10px; box-shadow: 0 8px 24px rgba(10, 37, 64, .25); white-space: normal; text-align: left; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .12s; }
+.aide:hover .aide-bulle, .aide-bouton:focus-visible + .aide-bulle, .aide.ouverte .aide-bulle { opacity: 1; visibility: visible; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- Réglages du projet ---------- */
+.reglages { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.reglages > .card { min-width: 0; }
+.r-projet, .r-colonnes { grid-column: span 3; }
+.r-petit { grid-column: span 2; }
+.reglages h2 { display: flex; align-items: center; gap: 8px; }
+.r-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 0 12px; }
+.r-dates .dp-champ { min-width: 0; overflow: hidden; }
+.r-table-colonnes { width: 100%; }
+.r-table-colonnes th { white-space: nowrap; }
+.r-table-colonnes th .aide { margin-left: 4px; }
+.r-nom-colonne { min-width: 150px; width: 100%; }
+.r-centre { text-align: center; }
+@media (max-width: 1100px) { .r-projet, .r-colonnes, .r-petit { grid-column: 1 / -1; } }
+@media (min-width: 1101px) and (max-width: 1400px) { .r-petit { grid-column: span 3; } .r-petit:last-of-type { grid-column: 1 / -1; } }
+
+/* Boutons de suppression (corbeille) : en rouge partout. */
+button.icon.supprimer { color: var(--danger); }
+button.icon.supprimer:hover { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+
+/* Décisions : raison en texte riche */
+.decision-raison { margin: 8px 0; display: flex; flex-direction: column; gap: 2px; }
+.decision-raison .rich { font-size: .9375rem; }
+.decision-raison .rich > :first-child { margin-top: 0; }
+.decision-raison .rich > :last-child { margin-bottom: 0; }
+.editeur-compact .zone { min-height: 110px; max-height: 320px; }
+
+/* Choix du logo de l'organisation : aperçu, zone de dépôt, recherche sur le site */
+.logo-picker { display: flex; flex-direction: column; gap: 16px; }
+.logo-haut { display: flex; gap: 16px; align-items: stretch; flex-wrap: wrap; }
+.logo-apercu { flex: 0 0 132px; height: 132px; border-radius: 16px; background: repeating-conic-gradient(var(--bg) 0% 25%, var(--surface) 0% 50%) 50% / 16px 16px; box-shadow: inset 0 0 0 1px var(--border-soft); display: flex; align-items: center; justify-content: center; padding: 14px; box-sizing: border-box; }
+.logo-apercu img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.logo-depot { flex: 1 1 280px; min-height: 132px; border: 2px dashed var(--field-border); border-radius: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 16px; text-align: center; color: var(--muted); transition: border-color .15s, background .15s; box-sizing: border-box; }
+.logo-depot svg { color: var(--accent); }
+.logo-depot p { margin: 0; color: var(--text); }
+.logo-depot p.small { color: var(--muted); }
+.logo-depot.survol { border-color: var(--accent); background: var(--accent-soft); }
+.logo-depot.inactif { opacity: .55; }
+.logo-depot button.lien { padding: 0; font-size: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.logo-site label { margin-bottom: 6px; }
+.logo-trouves { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.logo-choix { width: 120px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); }
+.logo-choix img { width: 96px; height: 64px; object-fit: contain; }
+.logo-choix.choisi { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.logo-picker > .lien-danger { align-self: flex-start; padding: 0; }

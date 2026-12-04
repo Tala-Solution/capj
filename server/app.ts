@@ -9,6 +9,7 @@ import { openDb, type Param } from './db.ts';
 import { createMailer, explainSmtpError, mailerDisabledReason, type Mailer } from './mailer.ts';
 import * as D from './domain.ts';
 import { fail, HttpError, Router, readJson, readRaw, parseCookies, sendJson, serveStatic, SECURITY_HEADERS } from './http.ts';
+import { findLogos, safeGet, type ResourceGetter } from './logo.ts';
 import { createStripe, invoiceSubscription, StripeError, subPeriodEnd, verifyWebhook, type StripeClient, type StripeObject } from './stripe.ts';
 import { createFileStore, sniffImage } from './storage.ts';
 import type {
@@ -30,6 +31,7 @@ export interface AppOptions {
   // (clés STRIPE_SECRET_KEY et STRIPE_WEBHOOK_SECRET dans .env). Par défaut : demo en développement, beta en production.
   paiement?: 'demo' | 'beta' | 'stripe';
   stripe?: StripeClient;          // client Stripe de remplacement (tests)
+  logoFetch?: ResourceGetter;     // lecture des sites pour la recherche de logo (tests)
   stripeWebhookSecret?: string;   // secret de signature des webhooks (sinon STRIPE_WEBHOOK_SECRET)
   jobs?: boolean; // tâches planifiées (résumé quotidien) : actives par défaut en production
 }
@@ -379,6 +381,24 @@ export function createApp(opts: AppOptions = {}) {
       await run('UPDATE orgs SET logo = ? WHERE id = ?', logo || null, c.org.id);
     }
     return { ok: true };
+  });
+  // Recherche du logo sur le site de l'organisation (admin) : renvoie jusqu'à 4 images candidates à choisir.
+  // Au plus 10 recherches par organisation et par quart d'heure.
+  const logoSearches = new Map<number, number[]>();
+  router.add('POST', '/api/org/logo/lookup', async (ctx) => {
+    const c = requireWritable(requireAdmin(await requireOrg(ctx)));
+    const site = String(ctx.body.url || '').trim().slice(0, 500);
+    if (!site) fail(400, "Indiquez l'adresse du site.");
+    const recent = (logoSearches.get(c.org.id) ?? []).filter((t) => now() - t < 15 * 60_000);
+    if (recent.length >= 10) fail(429, 'Trop de recherches : réessayez dans un quart d\'heure.');
+    logoSearches.set(c.org.id, [...recent, now()]);
+    let logos;
+    try { logos = await findLogos(site, opts.logoFetch ?? safeGet); } catch (e) {
+      const err = e as NodeJS.ErrnoException;
+      fail(422, err.code === 'ENOTFOUND' ? "Site introuvable : vérifiez l'adresse." : err.code ? "Le site n'a pas pu être lu." : err.message);
+    }
+    if (!logos.length) fail(404, "Aucun logo trouvé sur ce site. Vous pouvez déposer le fichier à la place.");
+    return { logos };
   });
 
   // Suppression définitive d'une organisation et de toutes ses données (demande d'un admin, ou 90 jours
@@ -1462,7 +1482,7 @@ export function createApp(opts: AppOptions = {}) {
     const date = ctx.body.decided_at || D.todayIso(new Date(now()));
     if (!validDate(date)) fail(400, 'Date invalide.');
     await run('INSERT INTO decisions (org_id, project_id, text, reason, decider_id, author_id, decided_at) VALUES (?,?,?,?,?,?,?)',
-      c.project.org_id, c.project.id, text.slice(0, 1000), String(ctx.body.reason || '').slice(0, 2000), await checkMemberOfProject(c.project, ctx.body.decider_id), c.user.id, date);
+      c.project.org_id, c.project.id, text.slice(0, 1000), String(ctx.body.reason || '').slice(0, 20000), await checkMemberOfProject(c.project, ctx.body.decider_id), c.user.id, date);
     broadcast(c.project.id, { type: 'changed', by: c.user.id, what: 'decisions' });
     return { ok: true };
   });

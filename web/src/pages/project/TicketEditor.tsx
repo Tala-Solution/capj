@@ -3,7 +3,7 @@
 import { useRef } from 'react';
 import { api, uploadFile } from '../../api';
 import type { Attachment, Board, Ticket } from '../../types';
-import { Button, Form, Modal, useToast, val } from '../../ui';
+import { useDialogs, Button, Form, Modal, useToast, val } from '../../ui';
 import { fmtDateTime } from '../../util';
 import { Attachments, type AttachmentsHandle } from './Attachments';
 import { RichEditor, type RichEditorHandle } from './RichText';
@@ -19,6 +19,7 @@ const SIZES = ['', 'S', 'M', 'L'] as const;
 
 export function TicketEditor({ ticket: t, board, can, reload, onClose, onDeleted }: Props) {
   const { toast, showError } = useToast();
+  const { confirm } = useDialogs();
   const editor = useRef<RichEditorHandle>(null);
   const files = useRef<AttachmentsHandle>(null);
   const form = useRef<HTMLDivElement>(null);
@@ -29,11 +30,11 @@ export function TicketEditor({ ticket: t, board, can, reload, onClose, onDeleted
   const closedCap = board.caps.find((c) => c.id === t.cap_id && c.closed_at) ?? null;
 
   // Fermeture sans enregistrer : on prévient si la description ou le titre ont changé.
-  const beforeClose = () => {
+  const beforeClose = async () => {
     if (saved.current) return true;
     const titleInput = form.current?.querySelector<HTMLInputElement>('input[name=title]');
     const dirty = editor.current?.isDirty() || (titleInput && titleInput.value !== t.title);
-    return !dirty || confirm('Fermer sans enregistrer vos modifications ?');
+    return !dirty || confirm({ title: 'Fermer sans enregistrer ?', message: 'Vos modifications du titre ou de la description seront perdues.', confirmLabel: 'Fermer sans enregistrer', cancelLabel: 'Continuer à modifier', danger: true });
   };
 
   const uploadImage = async (file: File) => {
@@ -42,7 +43,7 @@ export function TicketEditor({ ticket: t, board, can, reload, onClose, onDeleted
   };
 
   const remove = async () => {
-    if (!confirm(`Supprimer le ticket « ${t.title} » ?`)) return;
+    if (!(await confirm({ title: `Supprimer le ticket « ${t.title} » ?`, message: 'Il part dans la corbeille du projet.', confirmLabel: 'Supprimer', danger: true }))) return;
     try {
       saved.current = true;
       await deleteTicket(t, reload, toast);

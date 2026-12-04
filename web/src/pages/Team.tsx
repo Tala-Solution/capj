@@ -1,18 +1,22 @@
-// Équipe : membres et rôles, invitations, organisation (nom, logo, export RGPD, suppression).
+// Équipe : membres et rôles, invitations, organisation (nom, logo, export RGPD).
+// La suppression de l'organisation n'est plus proposée ici : elle se fait sur demande (contact), ou automatiquement
+// 90 jours après la fin de l'essai ou de l'abonnement.
 import { useState } from 'react';
 import { api, ApiError } from '../api';
 import { ApiErrorPage, Layout } from '../Layout';
+import { LogoPicker } from '../LogoPicker';
 import { navigate } from '../router';
 import { useOrgSession } from '../session';
 import type { OrgDetails } from '../types';
-import { Avatar, Button, Field, Form, Loading, Modal, Pastille, useLoad, useToast, val } from '../ui';
+import { useDialogs, Avatar, Button, Field, Form, Loading, Pastille, useLoad, useToast, val } from '../ui';
 import { fmtDate, fmtDateTime, fmtTs } from '../util';
 
 export function TeamPage() {
   const { me, org: current, refresh } = useOrgSession();
   const { toast, showError } = useToast();
+  const { confirm } = useDialogs();
   const { data: r, error, reload } = useLoad(() => api<OrgDetails>('GET', '/api/org'), []);
-  const [deletingOrg, setDeletingOrg] = useState(false);
+  const [logo, setLogo] = useState<string | null | undefined>(undefined); // undefined : logo actuel inchangé
   if (error) return <ApiErrorPage error={error} />;
   if (!r) return <Layout active="equipe"><Loading /></Layout>;
   const isAdmin = r.role === 'admin';
@@ -23,7 +27,7 @@ export function TeamPage() {
     reload();
   };
   const removeMember = async (uid: number, name: string) => {
-    if (!confirm(`Retirer ${name} de l'organisation ? Ses tickets passeront « Non assigné ».`)) return;
+    if (!(await confirm({ title: uid === me.id ? "Quitter l'organisation ?" : `Retirer ${name} ?`, message: uid === me.id ? "Vous n'aurez plus accès à ses projets. Vos tickets passeront « Non assigné »." : `${name} n'aura plus accès à l'organisation. Ses tickets passeront « Non assigné ».`, confirmLabel: uid === me.id ? 'Quitter' : 'Retirer', danger: true }))) return;
     try { await api('DELETE', `/api/org/members/${uid}`); toast(`${name} a été retiré(e).`); } catch (e) { showError(e); }
     if (uid === me.id) navigate('/'); else reload();
   };
@@ -40,12 +44,12 @@ export function TeamPage() {
                 <td><div className="row"><Avatar name={m.name} colorKey={m.id} /><div><div>{m.name}{m.id === me.id ? ' (vous)' : ''}</div><div className="small muted">{m.email}</div></div></div></td>
                 <td>{isAdmin && !ro ? (
                   <select aria-label={`Rôle de ${m.name}`} style={{ width: 'auto' }} value={m.role} onChange={(e) => changeRole(m.id, e.target.value)}>
-                    <option value="admin">admin</option><option value="collaborateur">collaborateur</option>
+                    <option value="admin">Admin</option><option value="collaborateur">Collaborateur</option>
                   </select>
                 ) : m.role}</td>
                 <td className="small">{fmtDate(m.joined_at)}</td>
                 <td className="small">{m.last_access ? fmtDateTime(m.last_access) : '—'}</td>
-                <td>{isAdmin && !ro && <Button ghost small onClick={() => removeMember(m.id, m.name)}>Retirer</Button>}</td>
+                <td>{isAdmin && !ro && <Button ghost small className="lien-danger" onClick={() => removeMember(m.id, m.name)}>{m.id === me.id ? "Quitter" : "Retirer"}</Button>}</td>
               </tr>
             ))}</tbody>
           </table>
@@ -95,37 +99,26 @@ export function TeamPage() {
             <h2>Organisation</h2>
             {ro ? <p>{r.org.name}</p> : (
               <Form onSubmit={async (f) => {
-                const file = (f.elements.namedItem('logo') as HTMLInputElement).files?.[0];
                 const body: { name: string; logo?: string } = { name: val(f, 'name') };
-                if (file) body.logo = await new Promise<string>((res, rej) => { const rd = new FileReader(); rd.onload = () => res(String(rd.result)); rd.onerror = rej; rd.readAsDataURL(file); });
+                if (logo !== undefined) body.logo = logo ?? '';
                 await api('PATCH', '/api/org', body);
+                setLogo(undefined);
                 toast('Organisation enregistrée.');
                 await refresh();
                 reload();
               }}>
                 <Field label="Nom"><input name="name" defaultValue={r.org.name} /></Field>
-                <Field label="Logo (PNG, JPEG, SVG ou WebP, 200 Ko max.)"><input name="logo" type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" /></Field>
-                {r.org.logo && <img src={r.org.logo} alt="Logo actuel" style={{ maxHeight: 48, display: 'block', marginBottom: 10 }} />}
+                <div className="field"><span className="legende">Logo</span>
+                  <LogoPicker value={logo === undefined ? r.org.logo : logo} onChange={setLogo} /></div>
                 <Button type="submit" primary>Enregistrer</Button>
               </Form>
             )}
             <h3 style={{ marginTop: 16 }}>Vos données</h3>
             <p className="small muted">Export complet (JSON) de tous les projets, tickets, historiques et décisions de l'organisation.</p>
             <a className="btn" href="/api/org/export" download>Exporter les données</a>
-            <h3 style={{ marginTop: 16, color: 'var(--danger)' }}>Zone sensible</h3>
-            <Button danger onClick={() => setDeletingOrg(true)}>Supprimer l'organisation</Button>
           </div>
         )}
       </div>
-      {deletingOrg && (
-        <Modal title="Supprimer l'organisation" onClose={() => setDeletingOrg(false)}>
-          <Form onSubmit={async (f) => { await api('DELETE', '/api/org', { confirm_name: val(f, 'confirm_name') }); setDeletingOrg(false); navigate('/'); }}>
-            <p>Toutes les données de l'organisation seront supprimées définitivement. Pensez à les exporter avant.</p>
-            <Field label={`Retapez « ${r.org.name} » pour confirmer`}><input name="confirm_name" autoComplete="off" /></Field>
-            <Button type="submit" danger>Supprimer définitivement</Button>
-          </Form>
-        </Modal>
-      )}
     </Layout>
   );
 }

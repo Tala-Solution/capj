@@ -5,7 +5,7 @@ import { Fragment, useState } from 'react';
 import { ApiError } from '../../api';
 import { api } from '../../api';
 import type { Board, Cap, Ticket } from '../../types';
-import { Button, Field, Form, Modal, useToast, val } from '../../ui';
+import { useDialogs, Button, Field, Form, Modal, useToast, val } from '../../ui';
 import { DatePicker } from '../../DatePicker';
 import { fmtDate, plural, todayIso } from '../../util';
 
@@ -104,6 +104,7 @@ function CapDialog({ board, cap, reload, onClose, onCloseCap, onCreated }: {
   board: Board; cap: Cap | null; reload: () => Promise<void>; onClose: () => void; onCloseCap: (cap: Cap) => void; onCreated: (id: number) => void;
 }) {
   const { toast, showError } = useToast();
+  const { confirm } = useDialogs();
   const canDelete = !!cap && !cap.closed_at && openCaps(board).length > 1;
   const target = board.project.target_date;
   const [date, setDate] = useState(cap?.target_date ?? '');
@@ -112,7 +113,7 @@ function CapDialog({ board, cap, reload, onClose, onCloseCap, onCreated }: {
   const remove = async () => {
     if (!cap) return;
     const n = board.tickets.filter((t) => t.cap_id === cap.id).length;
-    if (!confirm(`Supprimer « ${cap.name} » ?${n ? ` Ses ${plural(n, 'ticket')} retourneront en réserve.` : ''}`)) return;
+    if (!(await confirm({ title: `Supprimer « ${cap.name} » ?`, message: n ? `Ses ${plural(n, 'ticket')} retourneront en réserve.` : undefined, confirmLabel: 'Supprimer', danger: true }))) return;
     try { await api('DELETE', `/api/caps/${cap.id}`); toast(`${cap.name} supprimé.`); await reload(); onClose(); } catch (e) { showError(e); }
   };
   return (

@@ -1,8 +1,9 @@
 // Onglets Pilotage (courbe d'avancement), Décisions et Règles du jeu.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { Decision } from '../../types';
-import { Button, Field, Form, useToast, val } from '../../ui';
+import { Button, Field, Form, useDialogs, useToast, val } from '../../ui';
+import { RichEditor, RichView, type RichEditorHandle } from './RichText';
 import { DatePicker } from '../../DatePicker';
 import { fmtDate, todayIso } from '../../util';
 import type { TabProps } from './ProjectPage';
@@ -55,6 +56,8 @@ export function PilotageTab({ board }: TabProps) {
 // ---------- Décisions ----------
 export function DecisionsTab({ board, can, version }: TabProps) {
   const { toast, showError } = useToast();
+  const { confirm } = useDialogs();
+  const raison = useRef<RichEditorHandle>(null);
   const [q, setQ] = useState('');
   const [list, setList] = useState<Decision[] | null>(null);
   const [tick, setTick] = useState(0);
@@ -77,13 +80,18 @@ export function DecisionsTab({ board, can, version }: TabProps) {
         <div className="card">
           <h2>Noter une décision</h2>
           <Form onSubmit={async (f) => {
-            await api('POST', `/api/projects/${pid}/decisions`, { text: val(f, 'text'), reason: val(f, 'reason'), decider_id: Number(val(f, 'decider_id')), decided_at: val(f, 'decided_at') });
+            await api('POST', `/api/projects/${pid}/decisions`, { text: val(f, 'text'), reason: raison.current?.getHTML() ?? '', decider_id: Number(val(f, 'decider_id')), decided_at: val(f, 'decided_at') });
             toast('Décision notée.');
             f.reset();
+            raison.current?.clear();
             setTick((n) => n + 1);
           }}>
             <Field label="Décision"><input name="text" placeholder="Ex. : Le paiement en plusieurs fois passe en V2" /></Field>
-            <Field label="Raison"><textarea name="reason" rows={2} /></Field>
+            <div className="field">
+              <span className="field-label"><span className="legende" style={{ margin: 0 }}>Raison</span></span>
+              <RichEditor ref={raison} initial="" label="Raison de la décision" minimal
+                placeholder="Pourquoi ce choix : contexte, options écartées, conséquences…" />
+            </div>
             <div className="two">
               <Field label="Qui tranche"><select name="decider_id" defaultValue={board.me}>{board.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>
               <Field label="Date"><DatePicker name="decided_at" defaultValue={todayIso()} required /></Field>
@@ -98,13 +106,13 @@ export function DecisionsTab({ board, can, version }: TabProps) {
           : list.map((d) => (
             <div key={d.id} className="card">
               <div className="row"><b>{d.text}</b><span className="spacer" /><span className="small muted">{fmtDate(d.decided_at)}</span></div>
-              {d.reason && <p className="small" style={{ margin: '6px 0' }}>Raison : {d.reason}</p>}
+              {d.reason && <div className="decision-raison"><span className="small muted">Raison</span><RichView html={d.reason} empty="" /></div>}
               <div className="row small muted">
                 Tranché par {d.decider_name || '—'} · noté par {d.author_name || 'utilisateur supprimé'}
                 <span className="spacer" />
                 {can.write && d.can_delete && (
-                  <Button ghost small onClick={async () => {
-                    if (!confirm('Supprimer cette décision ?')) return;
+                  <Button ghost small className="lien-danger" onClick={async () => {
+                    if (!(await confirm({ title: 'Supprimer cette décision ?', message: `« ${d.text} »`, confirmLabel: 'Supprimer', danger: true }))) return;
                     await api('DELETE', `/api/decisions/${d.id}`).catch(showError);
                     setTick((n) => n + 1);
                   }}>Supprimer</Button>

@@ -619,3 +619,35 @@ test('Stripe : page de paiement, retour, webhooks signés (facture, échec, fin)
     assert.equal(b.sub_status, 'ended'); assert.equal(b.read_only, true);
   } finally { await new Promise<void>((r) => app2.server.close(() => r())); }
 });
+
+test('Logo : recherche sur le site (candidats, contrôle du type, adresses internes refusées)', async () => {
+  const { findLogos, isPublicAddress, logoCandidates, imageType } = await import('../server/logo.ts');
+  // Adresses internes refusées
+  for (const ip of ['127.0.0.1', '10.1.2.3', '192.168.1.10', '172.20.0.5', '169.254.169.254', '::1', 'fd00::1', '::ffff:127.0.0.1', '100.64.0.1']) assert.equal(isPublicAddress(ip), false, ip);
+  assert.equal(isPublicAddress('93.184.216.34'), true);
+  // Candidats dans l'ordre (logo de la page, icône SVG, icône Apple, image de partage), adresses relatives résolues
+  const html = `<html><head><link rel="apple-touch-icon" href="/apple.png"><link rel="icon" type="image/svg+xml" href="/icon.svg">
+    <meta property="og:image" content="https://cdn.exemple.fr/partage.jpg"></head><body><img class="site-logo" src="img/logo.png" alt="Exemple"></body></html>`;
+  assert.deepEqual(logoCandidates(html, 'https://exemple.fr/accueil').map((c) => c.url),
+    ['https://exemple.fr/img/logo.png', 'https://exemple.fr/apple.png', 'https://exemple.fr/icon.svg', 'https://cdn.exemple.fr/partage.jpg']);
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  assert.equal(imageType(png), 'image/png');
+  assert.equal(imageType(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')), 'image/svg+xml');
+  assert.equal(imageType(Buffer.from('<html>pas une image</html>')), null);
+  // Site simulé : la page HTML (déguisée) n'est pas retenue, le PNG et le SVG le sont
+  const site: Record<string, Buffer> = {
+    'https://exemple.fr': Buffer.from(html), 'https://exemple.fr/img/logo.png': png,
+    'https://exemple.fr/apple.png': Buffer.from('<html>404</html>'), 'https://exemple.fr/icon.svg': Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+  };
+  const get = async (url: string) => {
+    const body = site[url.replace(/\/$/, '')];
+    if (!body) throw new Error('introuvable');
+    return { status: 200, contentType: '', body, url };
+  };
+  const logos = await findLogos('exemple.fr', get);
+  assert.deepEqual(logos.map((l) => l.logo.slice(0, 22)), ['data:image/png;base64,', 'data:image/svg+xml;bas']);
+  // Route : réservée aux admins, adresse interne refusée
+  assert.equal((await collab.call('POST', '/api/org/logo/lookup', { url: 'https://exemple.fr' })).status, 403);
+  const r = await admin.call('POST', '/api/org/logo/lookup', { url: 'http://127.0.0.1:3000' });
+  assert.equal(r.status, 422); assert.match(r.data.error, /non autorisée/);
+});

@@ -162,10 +162,26 @@ const out = process.argv[3] || '/tmp';
   await a.screenshot({ path: `${out}/3-pilotage.png`, fullPage: true });
   await a.click('text=Décisions');
   await a.fill('input[name=text]', 'Le paiement en plusieurs fois passe en V2');
-  await a.fill('textarea[name=reason]', 'Pas indispensable pour tenir le 12 avril');
+  await a.click('[aria-label="Raison de la décision"]');
+  await a.keyboard.type('Pas indispensable pour tenir le ');
+  await a.keyboard.press('Control+b'); await a.keyboard.type('12 avril'); await a.keyboard.press('Control+b');
   await a.click('text=Noter >> nth=-1');
   await a.waitForSelector('text=Décision notée');
+  await a.waitForSelector('.decision-raison :is(b, strong):has-text("12 avril")', { timeout: 5000 }).catch(() => { throw new Error('raison en texte riche non enregistrée'); });
+  console.log('raison de décision en gras : true');
+  // Popups de l'application (plus de confirm() du navigateur) : suppression de la décision annulée puis confirmée.
+  a.on('dialog', () => { throw new Error('popup du navigateur ouverte'); });
+  await a.locator('.decision-raison').first().locator('xpath=ancestor::div[contains(@class,"card")][1]').getByRole('button', { name: 'Supprimer' }).click();
+  await a.waitForSelector('dialog.confirmation[open]');
+  await a.screenshot({ path: `${out}/4b-confirmation.png` });
+  await a.click('dialog.confirmation >> text=Annuler');
+  await a.waitForSelector('dialog.confirmation', { state: 'detached' });
+  console.log('confirmation de l\'application : true');
   await a.screenshot({ path: `${out}/4-decisions.png`, fullPage: true });
+  await a.click('text=Réglages'); await a.waitForSelector('.reglages');
+  await a.screenshot({ path: `${out}/4c-reglages.png`, fullPage: true });
+  await a.goto(base + '/equipe'); await a.waitForSelector('.logo-picker');
+  await a.screenshot({ path: `${out}/4d-equipe.png`, fullPage: true });
   await a.goto(base + '/abonnement'); await a.waitForSelector('.plan');
   await a.screenshot({ path: `${out}/5-abonnement.png`, fullPage: true });
   // Thème sombre

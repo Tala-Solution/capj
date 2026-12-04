@@ -42,15 +42,30 @@ export function Progress({ pct, label }: { pct: number; label: string }) {
 }
 
 // ---------- Champ avec libellé relié (accessibilité) ----------
-export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactElement<{ id?: string }> }) {
+// help : texte d'aide affiché dans une info-bulle (survol, focus clavier ou toucher) à côté du libellé.
+export function Field({ label, hint, help, children }: { label: string; hint?: string; help?: ReactNode; children: ReactElement<{ id?: string }> }) {
   const id = useId();
   const child = cloneElement(children, { id });
   return (
     <div className="field">
-      <label htmlFor={id}>{label}</label>
+      <span className="field-label"><label htmlFor={id}>{label}</label>{help && <Aide label={label}>{help}</Aide>}</span>
       {child}
       {hint && <div className="small muted">{hint}</div>}
     </div>
+  );
+}
+
+// ---------- Info-bulle d'aide : un petit « ? » qui explique une option ----------
+// S'ouvre au survol, au focus clavier et au toucher (clic) ; Échap la referme. Lue par les lecteurs d'écran (aria-describedby).
+export function Aide({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <span className={`aide${open ? ' ouverte' : ''}`} onMouseLeave={() => setOpen(false)}>
+      <button type="button" className="aide-bouton" aria-label={`Aide : ${label}`} aria-describedby={id} aria-expanded={open}
+        onClick={() => setOpen((o) => !o)} onBlur={() => setOpen(false)} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }}>?</button>
+      <span role="tooltip" id={id} className="aide-bulle">{children}</span>
+    </span>
   );
 }
 
@@ -83,12 +98,14 @@ export function Form({ onSubmit, children, className, style }: {
 }
 
 // ---------- Fenêtre modale (élément <dialog> natif : focus et touche Échap gérés par le navigateur) ----------
-// beforeClose : appelée avant de fermer (Échap ou ✕) ; renvoyer false garde la fenêtre ouverte (modifications non enregistrées).
+// beforeClose : appelée avant de fermer (Échap ou ✕) ; renvoyer false (ou une promesse de false) garde la fenêtre
+// ouverte (modifications non enregistrées). Elle peut ouvrir une confirmation de l'application.
 export function Modal({ title, onClose, children, className, beforeClose, heading }: {
-  title: string; onClose: () => void; children: ReactNode; className?: string; beforeClose?: () => boolean; heading?: ReactNode;
+  title: string; onClose: () => void; children: ReactNode; className?: string;
+  beforeClose?: () => boolean | Promise<boolean>; heading?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const tryClose = () => { if (!beforeClose || beforeClose()) ref.current?.close(); };
+  const tryClose = async () => { if (!beforeClose || await beforeClose()) ref.current?.close(); };
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
@@ -96,15 +113,82 @@ export function Modal({ title, onClose, children, className, beforeClose, headin
   }, []);
   return (
     <dialog ref={ref} aria-label={title} onClose={onClose} className={className}
-      onCancel={(e) => { if (beforeClose && !beforeClose()) e.preventDefault(); }}>
+      onCancel={(e) => { if (beforeClose) { e.preventDefault(); void tryClose(); } }}>
       <div className="dhead">
         {heading ?? <h2 style={{ margin: 0 }}>{title}</h2>}
         <span className="spacer" />
-        <button type="button" className="icon ghost" aria-label="Fermer" onClick={tryClose}>✕</button>
+        <button type="button" className="icon ghost" aria-label="Fermer" onClick={() => void tryClose()}>✕</button>
       </div>
       <div className="dbody">{children}</div>
     </dialog>
   );
+}
+
+// ---------- Confirmations et questions de l'application (à la place de confirm() / prompt() du navigateur) ----------
+// const { confirm, ask } = useDialogs();
+// if (!(await confirm({ title: 'Supprimer ce ticket ?', message: '…', confirmLabel: 'Supprimer', danger: true }))) return;
+// const url = await ask({ title: 'Ajouter un lien', label: 'Adresse', placeholder: 'https://…' });
+interface ConfirmOptions { title: string; message?: ReactNode; confirmLabel?: string; cancelLabel?: string; danger?: boolean }
+interface AskOptions { title: string; label: string; placeholder?: string; initial?: string; confirmLabel?: string; type?: string }
+type Pending =
+  | { kind: 'confirm'; opts: ConfirmOptions; resolve: (ok: boolean) => void }
+  | { kind: 'ask'; opts: AskOptions; resolve: (value: string | null) => void };
+const DialogContext = createContext<{ confirm: (o: ConfirmOptions) => Promise<boolean>; ask: (o: AskOptions) => Promise<string | null> } | null>(null);
+
+export function DialogProvider({ children }: { children: ReactNode }) {
+  const [queue, setQueue] = useState<Pending[]>([]);
+  const confirm = useCallback((opts: ConfirmOptions) => new Promise<boolean>((resolve) => setQueue((q) => [...q, { kind: 'confirm', opts, resolve }])), []);
+  const ask = useCallback((opts: AskOptions) => new Promise<string | null>((resolve) => setQueue((q) => [...q, { kind: 'ask', opts, resolve }])), []);
+  const current = queue[0];
+  const done = (value: boolean | string | null) => {
+    if (!current) return;
+    if (current.kind === 'confirm') current.resolve(value === true);
+    else current.resolve(typeof value === 'string' ? value : null);
+    setQueue((q) => q.slice(1));
+  };
+  return (
+    <DialogContext.Provider value={{ confirm, ask }}>
+      {children}
+      {current && <AppDialog key={queue.length + current.opts.title} pending={current} onDone={done} />}
+    </DialogContext.Provider>
+  );
+}
+
+function AppDialog({ pending, onDone }: { pending: Pending; onDone: (value: boolean | string | null) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const answered = useRef(false);
+  const id = useId();
+  const answer = (v: boolean | string | null) => { if (answered.current) return; answered.current = true; ref.current?.close(); onDone(v); };
+  useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); }, []);
+  const o = pending.opts;
+  return (
+    <dialog ref={ref} className="confirmation" aria-labelledby={`${id}-t`} aria-describedby={pending.kind === 'confirm' && o && (o as ConfirmOptions).message ? `${id}-m` : undefined}
+      onCancel={(e) => { e.preventDefault(); answer(pending.kind === 'confirm' ? false : null); }}>
+      <form method="dialog" className="dbody stack" onSubmit={(e) => {
+        e.preventDefault();
+        if (pending.kind === 'confirm') answer(true);
+        else answer(String(new FormData(e.currentTarget).get('valeur') ?? '').trim());
+      }}>
+        <h2 id={`${id}-t`} style={{ margin: 0 }}>{o.title}</h2>
+        {pending.kind === 'confirm' && pending.opts.message && <div id={`${id}-m`} className="muted">{pending.opts.message}</div>}
+        {pending.kind === 'ask' && (
+          <div className="field"><label htmlFor={`${id}-v`}>{pending.opts.label}</label>
+            <input id={`${id}-v`} name="valeur" type={pending.opts.type ?? 'text'} defaultValue={pending.opts.initial} placeholder={pending.opts.placeholder} autoFocus required /></div>
+        )}
+        <div className="row confirmation-actions">
+          <Button ghost noArrow onClick={() => answer(pending.kind === 'confirm' ? false : null)}>{(o as ConfirmOptions).cancelLabel ?? 'Annuler'}</Button>
+          <Button type="submit" primary={!(o as ConfirmOptions).danger} danger={(o as ConfirmOptions).danger} noArrow autoFocus={pending.kind === 'confirm'}>
+            {o.confirmLabel ?? (pending.kind === 'confirm' ? 'Confirmer' : 'Valider')}
+          </Button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+export function useDialogs() {
+  const ctx = useContext(DialogContext);
+  if (!ctx) throw new Error('DialogProvider manquant');
+  return ctx;
 }
 
 // ---------- Notifications (« toasts ») ----------
