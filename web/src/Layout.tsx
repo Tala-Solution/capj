@@ -1,5 +1,5 @@
 // Mise en page commune : barre du haut, menu, bandeaux (e-mail à confirmer, essai, lecture seule).
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { api, ApiError } from './api';
 import { Link, navigate } from './router';
 import { useSession } from './session';
@@ -12,6 +12,16 @@ export function Layout({ active = '', wide = false, children }: { active?: Secti
   const { me, org, orgs, dev } = useSession();
   const { toast } = useToast();
   const isAdmin = org?.role === 'admin';
+  // La barre reste fixée en haut ; sa hauteur réelle (elle passe sur deux lignes sur petit écran) est publiée
+  // dans --topbar-h pour placer ce qui colle sous elle (panneau du ticket).
+  const barre = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = barre.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--topbar-h', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const NavLink = ({ href, label, k }: { href: string; label: string; k: Section }) => (
     <Link href={href} className={active === k ? 'active' : ''} aria-current={active === k ? 'page' : undefined}>{label}</Link>
   );
@@ -45,7 +55,7 @@ export function Layout({ active = '', wide = false, children }: { active?: Secti
 
   return (
     <div>
-      <header className="topbar">
+      <header className="topbar" ref={barre}>
         <Link className="brand" href="/"><img src="/logo.svg" alt="" />CapJ</Link>
         {orgs.length > 1 ? (
           <select aria-label="Changer d'organisation" style={{ width: 'auto' }} value={org?.id ?? ''} onChange={(e) => switchOrg(e.target.value)}>

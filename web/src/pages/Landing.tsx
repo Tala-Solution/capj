@@ -10,9 +10,9 @@ import { LegalFooter } from './Legal';
 
 // Prix validés le 3 décembre 2026 (HT, par mois, par organisation).
 const OFFRES = [
-  { nom: 'Démarrage', prix: '14 €', annuel: '140 €', membres: 'Jusqu\'à 5 membres', projets: '3 projets actifs' },
+  { nom: 'Démarrage', prix: '19 €', annuel: '190 €', membres: 'Jusqu\'à 5 membres', projets: '3 projets actifs' },
   { nom: 'Équipe', prix: '29 €', annuel: '290 €', membres: 'Jusqu\'à 15 membres', projets: 'Projets illimités', vedette: true },
-  { nom: 'Structure', prix: '54 €', annuel: '540 €', membres: 'Jusqu\'à 30 membres', projets: 'Projets illimités' },
+  { nom: 'Structure', prix: '49 €', annuel: '490 €', membres: 'Jusqu\'à 30 membres', projets: 'Projets illimités' },
 ];
 const FAQ = [
   ['Pour quels projets ?', 'Tout projet qui a une date : un logiciel ou un site, le lancement d\'un produit, un événement, une campagne, un déménagement. Chaque projet a ses propres colonnes, domaines et types de tickets.'],
@@ -44,15 +44,15 @@ export function Landing() {
   return (
     <div className="vitrine">
       <a className="skip" href="#contenu">Aller au contenu</a>
-      <header className="v-entete v-large">
+      <header className="v-barre"><div className="v-entete v-large">
         <Link href="/" className="v-marque"><img src="/logo.svg" alt="" />CapJ</Link>
         <nav aria-label="Navigation principale" className="v-nav">
           <a href="#semaine">Comment ça marche</a><a href="#tarifs">Tarifs</a><a href="#questions">Questions</a>
         </nav>
         <span className="spacer" />
         <Link href="/connexion" className="v-lien">Se connecter</Link>
-        <Link href="/inscription" className="v-btn v-btn-violet v-btn-petit">Essayer gratuitement<Arrow /></Link>
-      </header>
+        <Link href="/inscription" className="v-btn v-btn-violet v-btn-petit">Essayer<span className="v-cache-mobile">{' '}gratuitement</span><Arrow /></Link>
+      </div></header>
 
       {/* Héros : un titre, une ligne, et la vraie capture du tableau, annotée */}
       <section id="contenu" className="v-heros">

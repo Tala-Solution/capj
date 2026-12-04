@@ -20,7 +20,7 @@ Le code ne dépend d'aucune bibliothèque Stripe : `server/stripe.ts` appelle l'
 
 - **Produits, prix et TVA.** Au premier paiement, CapJ crée dans Stripe :
   - un produit par offre : `capj_demarrage`, `capj_equipe`, `capj_structure` ;
-  - un prix mensuel et un prix annuel par offre : 14, 29 et 54 € HT par mois, ou 10 mois pour un an ;
+  - un prix mensuel et un prix annuel par offre : 19, 29 et 49 € HT par mois, ou 10 mois pour un an ;
   - un taux de TVA à 20 % ajouté aux prix HT.
 
   Il retrouve ensuite ces éléments tout seul : il n'y a rien à créer à la main.

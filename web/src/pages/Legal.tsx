@@ -13,11 +13,11 @@ function LegalPage({ surtitre, titre, children }: { surtitre: string; titre: str
   return (
     <div className="vitrine">
       <a className="skip" href="#contenu">Aller au contenu</a>
-      <header className="v-entete v-large">
+      <header className="v-barre"><div className="v-entete v-large">
         <Link href="/" className="v-marque"><img src="/logo.svg" alt="" />CapJ</Link>
         <span className="spacer" />
         <Link href="/connexion" className="v-lien">Se connecter</Link>
-      </header>
+      </div></header>
       <main id="contenu" className="v-etroit legal">
         <span className="v-surtitre">{surtitre}</span>
         <h1>{titre}</h1>

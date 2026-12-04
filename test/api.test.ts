@@ -346,7 +346,7 @@ test('Projets : limite de l\'offre d\'essai, archivage, duplication sans tickets
   const sub = await admin.call('POST', '/api/org/billing/subscribe', { plan: 'demarrage', cycle: 'annuel', card: '4242 4242 4242 4242' });
   assert.equal(sub.status, 200);
   const billing = (await admin.call('GET', '/api/org/billing')).data;
-  assert.equal(billing.invoices[0].amount_ht, 140, '2 mois offerts en annuel');
+  assert.equal(billing.invoices[0].amount_ht, 190, '2 mois offerts en annuel');
   const inv = await admin.call('GET', `/api/org/invoices/${billing.invoices[0].id}`);
   assert.ok(String(inv.data).includes('Facture'));
   const dup = await collab.call('POST', `/api/projects/${projectId}/duplicate`, { name: 'Copie' });
@@ -399,7 +399,7 @@ test('Abonnement : mensuel résiliable à l\'échéance, rappel avant renouvelle
   assert.equal((await c.call('POST', '/api/org/billing/subscribe', { plan: 'structure', cycle: 'annuel', card: '4242424242424242' })).status, 200);
   b = (await c.call('GET', '/api/org/billing')).data;
   assert.equal(b.read_only, false);
-  assert.equal(b.invoices[0].amount_ht, 540, 'annuel = 10 mois');
+  assert.equal(b.invoices[0].amount_ht, 490, 'annuel = 10 mois');
   const notices = async () => (await c.call('GET', '/api/dev/mails')).data.mails
     .filter((m: Json) => m.to_email === 'lea@studio.fr' && /sera renouvelé/.test(m.subject));
   await c.call('POST', '/api/dev/billing-jobs');
