@@ -575,38 +575,61 @@ button.lien.lien-danger { color: var(--danger); }
 .v-bulle-1 { top: 74px; right: 0; background: #0A2540; color: #FFFFFF; }
 .v-bulle-2 { top: 300px; left: 0; background: #FFFFFF; color: #0A2540; box-shadow: 0 10px 24px rgba(10, 37, 64, .12), 0 0 0 1px #E3E6EF; }
 .v-bulle-3 { top: 41%; left: 60%; background: #5B3FE0; color: #FFFFFF; white-space: nowrap; }
-/* Animation du héros (boucle de 9 s) : positions en % de la capture 1280 × 800 */
-.v-ecran { position: relative; container-type: inline-size; }
-.v-anim { position: absolute; pointer-events: none; opacity: 0; animation: 9s ease-in-out infinite both; }
-.v-anim-pendant, .v-anim-apres { inset: 0; width: 100%; height: 100%; animation-timing-function: steps(1, end); }
+/* Animation du héros (boucle de 18 s) : positions en % de la capture 1280 × 800.
+   0-16 % : la carte glisse vers « Fait » · 16-24 % : compteur · 30 % : Pilotage · 56 % : Décisions (défilement)
+   · 78 % : retour au Tableau · 86-92 % : retour à l'état de départ. */
+.v-ecran { position: relative; container-type: inline-size; overflow: hidden; }
+.v-anim { position: absolute; pointer-events: none; opacity: 0; animation: 18s ease-in-out infinite both; }
+.v-anim-pendant, .v-anim-apres, .v-anim-pilotage, .v-anim-decisions { inset: 0; width: 100%; height: 100%; animation-timing-function: steps(1, end); }
 .v-anim-pendant { animation-name: v-pendant; }
 .v-anim-apres { animation-name: v-apres; animation-timing-function: linear; }
+.v-anim-pilotage { animation-name: v-pilotage; }
+.v-anim-decisions { animation-name: v-decisions; overflow: hidden; }
+.v-anim-defile { position: absolute; left: 0; top: 0; width: 100%; height: auto; animation: v-defile 18s ease-in-out infinite; }
+.v-anim-barre { position: absolute; left: 0; top: 0; width: 100%; height: auto; box-shadow: 0 .4cqw 1.2cqw rgba(10, 37, 64, .08); }
 .v-anim-carte { width: 16.91%; height: auto; border-radius: .9cqw; left: 42.38%; top: 52.79%; transform-origin: 30% 30%; animation-name: v-carte; box-shadow: 0 1.6cqw 3cqw rgba(10, 37, 64, .28); }
 .v-anim-curseur { width: 1.9cqw; height: 1.9cqw; left: 50%; top: 58%; animation-name: v-curseur; filter: drop-shadow(0 .2cqw .3cqw rgba(10, 37, 64, .35)); }
 .v-anim-compteur { left: 78.1%; top: 13.2%; width: 14.6%; height: 4.9%; border-radius: 999px; box-shadow: 0 0 0 .25cqw #D9488F; animation-name: v-compteur; }
-@keyframes v-pendant { 0%, 12% { opacity: 0; } 12.1%, 32% { opacity: 1; } 32.1%, 100% { opacity: 0; } }
-@keyframes v-apres { 0%, 31.9% { opacity: 0; } 32%, 84% { opacity: 1; } 94%, 100% { opacity: 0; } }
+.v-ecran .v-bulle-3, .v-capture .v-bulle-2 { animation: v-bulle-3 18s infinite; } /* masquées sur Pilotage et Décisions */
+@keyframes v-pendant { 0%, 6% { opacity: 0; } 6.1%, 16% { opacity: 1; } 16.1%, 100% { opacity: 0; } }
+@keyframes v-apres { 0%, 15.9% { opacity: 0; } 16%, 86% { opacity: 1; } 92%, 100% { opacity: 0; } }
+@keyframes v-pilotage { 0%, 30% { opacity: 0; } 30.1%, 78% { opacity: 1; } 78.1%, 100% { opacity: 0; } }
+@keyframes v-decisions { 0%, 56% { opacity: 0; } 56.1%, 78% { opacity: 1; } 78.1%, 100% { opacity: 0; } }
+@keyframes v-defile { 0%, 60% { transform: none; } 67%, 70% { transform: translateY(-27.27%); } 75%, 100% { transform: none; } }
+@keyframes v-bulle-3 { 0%, 29% { opacity: 1; } 31%, 77% { opacity: 0; } 80%, 100% { opacity: 1; } }
 @keyframes v-carte {
-  0%, 11.9% { opacity: 0; left: 42.38%; top: 52.79%; transform: none; }
-  12% { opacity: 1; left: 42.38%; top: 52.79%; transform: none; }
-  14% { transform: scale(1.04) rotate(-2deg); }
-  22% { left: 61.5%; top: 50.6%; }
-  30% { left: 80.59%; top: 52.79%; transform: scale(1.04) rotate(-2deg); }
-  31.9% { opacity: 1; left: 80.59%; top: 52.79%; transform: none; }
-  32%, 100% { opacity: 0; left: 80.59%; top: 52.79%; }
+  0%, 6% { opacity: 0; left: 42.38%; top: 52.79%; transform: none; }
+  6.1% { opacity: 1; left: 42.38%; top: 52.79%; transform: none; }
+  7% { transform: scale(1.04) rotate(-2deg); }
+  11% { left: 61.5%; top: 50.6%; }
+  15% { left: 80.59%; top: 52.79%; transform: scale(1.04) rotate(-2deg); }
+  15.9% { opacity: 1; left: 80.59%; top: 52.79%; transform: none; }
+  16%, 100% { opacity: 0; left: 80.59%; top: 52.79%; }
 }
 @keyframes v-curseur {
-  0% { opacity: 0; left: 62%; top: 80%; }
-  9%, 12% { opacity: 1; left: 50%; top: 58%; transform: none; }
-  13% { transform: scale(.85); }
-  22% { left: 69.1%; top: 55.8%; }
-  30% { left: 88.2%; top: 58%; transform: scale(.85); }
-  33% { transform: none; }
-  42% { opacity: 1; left: 88.2%; top: 58%; }
-  50%, 100% { opacity: 0; left: 90%; top: 64%; }
+  0% { opacity: 0; left: 62%; top: 80%; transform: none; }
+  4.5%, 6% { opacity: 1; left: 50%; top: 58%; transform: none; }
+  6.5% { transform: scale(.85); }
+  11% { left: 69.1%; top: 55.8%; }
+  15% { left: 88.2%; top: 58%; transform: scale(.85); }
+  16.5% { left: 88.2%; top: 58%; transform: none; }
+  24% { left: 88.2%; top: 58%; transform: none; }
+  29.5% { left: 10.2%; top: 36%; transform: none; }
+  30% { left: 10.2%; top: 36%; transform: scale(.8); }
+  31% { left: 10.2%; top: 36%; transform: none; }
+  38%, 46% { left: 21%; top: 52%; transform: none; }
+  50% { left: 21%; top: 52%; transform: none; }
+  55.5% { left: 16.9%; top: 36%; transform: none; }
+  56% { left: 16.9%; top: 36%; transform: scale(.8); }
+  57% { left: 16.9%; top: 36%; transform: none; }
+  60%, 72% { left: 50%; top: 66%; transform: none; }
+  77.5% { left: 4.1%; top: 36%; transform: none; }
+  78% { left: 4.1%; top: 36%; transform: scale(.8); }
+  79% { opacity: 1; left: 4.1%; top: 36%; transform: none; }
+  84%, 100% { opacity: 0; left: 4%; top: 44%; transform: none; }
 }
-@keyframes v-compteur { 0%, 33% { opacity: 0; transform: scale(.92); } 37% { opacity: 1; transform: none; } 55% { opacity: 1; } 66%, 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .v-anim { display: none; } }
+@keyframes v-compteur { 0%, 16.5% { opacity: 0; transform: scale(.92); } 18.5% { opacity: 1; transform: none; } 23% { opacity: 1; } 27%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .v-anim, .v-anim-defile { display: none; } .v-ecran .v-bulle-3, .v-capture .v-bulle-2 { animation: none; } }
 .v-chiffres { list-style: none; margin: 0 auto; padding-top: 40px; padding-bottom: 40px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; text-align: center; }
 .v-chiffres b { display: block; font-size: 2.75rem; font-weight: 800; letter-spacing: -0.03em; }
 .v-chiffres span { font-size: .9375rem; color: #C9D3DE; }
