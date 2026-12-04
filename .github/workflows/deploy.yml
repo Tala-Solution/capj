@@ -6,7 +6,11 @@
 # L'image est publiée sous l'organisation du dépôt : ghcr.io/tala-solution/capj (jeton automatique de GitHub Actions).
 # Secrets de l'environnement GitHub « prod » (Settings › Environments › prod) :
 #   VPS_HOST (187.77.171.192), VPS_USERNAME (root), VPS_SSH_KEY (clé privée de déploiement),
-#   SMTP_PASS (mot de passe de la boîte mail d'envoi) ; si besoin VPS_SSH_PORT.
+#   SMTP_PASS (mot de passe de la boîte mail d'envoi) ; si besoin VPS_SSH_PORT ;
+#   paiement en ligne : STRIPE_SECRET_KEY (sk_test_… puis sk_live_…) et STRIPE_WEBHOOK_SECRET (whsec_…).
+# Variable de l'environnement « prod » : PAIEMENT (beta = accès gratuit, stripe = paiement réel ; vide = inchangé).
+# Ces valeurs sont réappliquées à ~/capj/.env à chaque déploiement : changer un secret puis relancer
+# « Run workflow » suffit. Avec PAIEMENT=stripe, le déploiement s'arrête si les deux secrets Stripe manquent.
 # Variable GitHub facultative : CAPJ_DOMAIN, l'adresse principale (par défaut capj.srv1646635.hstgr.cloud ;
 #   capj.fr une fois ses DNS dirigés vers le VPS). Elle est réappliquée à ~/capj/.env à chaque déploiement.
 # Au premier déploiement, le VPS crée lui-même la base « capj » et ~/capj/.env : rien à faire à la main.
@@ -105,8 +109,11 @@ jobs:
         env:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           CAPJ_DOMAIN: ${{ vars.CAPJ_DOMAIN || 'capj.srv1646635.hstgr.cloud' }}
+          PAIEMENT: ${{ vars.PAIEMENT }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
         with:
-          envs: SMTP_PASS,CAPJ_DOMAIN
+          envs: SMTP_PASS,CAPJ_DOMAIN,PAIEMENT,STRIPE_SECRET_KEY,STRIPE_WEBHOOK_SECRET
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
           # Clé SSH de déploiement (recommandé) ; le mot de passe ne sert que si la clé est absente.
@@ -139,6 +146,26 @@ jobs:
             set_env CAPJ_DOMAIN "$CAPJ_DOMAIN"
             set_env APP_URL "https://${CAPJ_DOMAIN}"
             echo "🌐 Adresse principale : https://${CAPJ_DOMAIN}"
+            # Paiement en ligne : mode (variable PAIEMENT) et clés Stripe (secrets GitHub), jamais affichées.
+            if [ -n "$PAIEMENT" ]; then
+              case "$PAIEMENT" in beta|stripe) ;; *) echo "❌ PAIEMENT doit valoir beta ou stripe."; exit 1 ;; esac
+              set_env PAIEMENT "$PAIEMENT"
+            fi
+            [ -n "$STRIPE_SECRET_KEY" ] && set_env STRIPE_SECRET_KEY "$STRIPE_SECRET_KEY"
+            [ -n "$STRIPE_WEBHOOK_SECRET" ] && set_env STRIPE_WEBHOOK_SECRET "$STRIPE_WEBHOOK_SECRET"
+            MODE=$(grep -E '^PAIEMENT=' .env | cut -d= -f2 | tr -d '\r')
+            if [ "$MODE" = "stripe" ]; then
+              for k in STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET; do
+                grep -qE "^$k=.+" .env || { echo "❌ PAIEMENT=stripe mais $k est vide : ajoutez le secret GitHub $k (environnement prod)."; exit 1; }
+              done
+              case "$(grep -E '^STRIPE_SECRET_KEY=' .env | cut -c19-25)" in
+                sk_live) echo "💳 Paiement : Stripe, mode réel." ;;
+                sk_test) echo "💳 Paiement : Stripe, mode TEST (cartes de test seulement)." ;;
+                *) echo "❌ STRIPE_SECRET_KEY ne ressemble pas à une clé secrète Stripe (sk_test_… ou sk_live_…)."; exit 1 ;;
+              esac
+            else
+              echo "💳 Paiement : ${MODE:-beta} (accès gratuit)."
+            fi
             IMAGE="${{ env.IMAGE }}:${{ github.sha }}"
             # Jeton valable le temps du déploiement seulement ; la session Docker est fermée ensuite.
             echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin

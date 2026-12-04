@@ -65,12 +65,13 @@ Le code ne dépend d'aucune bibliothèque Stripe : `server/stripe.ts` appelle l'
    - `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`
    - `invoice.paid`
    - `invoice.payment_failed`
-3. Sur le VPS, dans `~/capj/.env`, renseigner :
-   - `PAIEMENT=stripe` ;
-   - `STRIPE_SECRET_KEY=sk_live_…` ;
-   - `STRIPE_WEBHOOK_SECRET=whsec_…` (le secret du webhook live).
+3. Dans GitHub, `Tala-Solution/capj` › Settings › Environments › **prod** :
+   - secrets `STRIPE_SECRET_KEY` (`sk_live_…`) et `STRIPE_WEBHOOK_SECRET` (le `whsec_…` du webhook live) ;
+   - variable `PAIEMENT` = `stripe`.
 
-   Puis redéployer.
+   Puis relancer le déploiement (Actions › Tests et déploiement › Run workflow, branche `production`) : le workflow
+   écrit ces valeurs dans `~/capj/.env` sur le VPS et recrée le conteneur. Rien à taper sur le serveur.
+   Phase de test sur le site en ligne : mêmes étapes avec `sk_test_…` et le webhook du bac à sable.
 4. Les organisations qui profitaient de l'accès gratuit passent alors aux règles normales : fin d'essai, lecture seule, puis choix d'une offre. Prévenir les utilisateurs avant.
 
 ## À valider par l'expert-comptable

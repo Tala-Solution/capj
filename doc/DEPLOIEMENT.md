@@ -37,13 +37,19 @@ Dans `Tala-Solution/capj` › Settings › **Environments › prod** › Environ
 | `VPS_USERNAME` | `root` |
 | `VPS_SSH_KEY` | la clé privée de déploiement (fichier `.cles/capj_deploy` du dossier local, lignes `BEGIN` et `END` comprises) ; sa clé publique est déjà installée sur le VPS |
 | `SMTP_PASS` | mot de passe de la boîte mail d'envoi (`contact@tala-solution.com`) |
+| `STRIPE_SECRET_KEY` | clé secrète Stripe : `sk_test_…` pendant les essais, puis `sk_live_…` (voir `doc/STRIPE.md`) |
+| `STRIPE_WEBHOOK_SECRET` | secret de signature du webhook Stripe correspondant (`whsec_…`) |
 
-Variable de l'environnement `prod` : `CAPJ_DOMAIN` = `capj.fr` (voir étape 1).
+Variables de l'environnement `prod` :
+- `CAPJ_DOMAIN` = `capj.fr` (voir étape 1) ;
+- `PAIEMENT` = `beta` (accès gratuit) ou `stripe` (paiement en ligne). Vide : la valeur du `.env` du VPS ne change pas.
+
+Le domaine, le mode de paiement et les deux secrets Stripe sont réécrits dans `~/capj/.env` à chaque déploiement. Pour en changer, modifier le secret ou la variable sur GitHub, puis relancer le déploiement (Actions › Tests et déploiement › **Run workflow** sur la branche `production`). Avec `PAIEMENT=stripe`, le déploiement s'arrête avant de toucher au site si un secret Stripe manque ou si la clé n'a pas la forme d'une clé Stripe.
 
 L'image est publiée sous l'organisation **Tala-Solution** avec le jeton automatique de GitHub Actions : aucun jeton personnel à créer. Le paquet `capj` reste privé.
 
 ### 3. Base de données et `.env` : automatiques
-Au premier déploiement, le VPS crée l'utilisateur et la base `capj` dans le conteneur `postgresql-iuel-postgresql-1` (mot de passe tiré au hasard), puis `~/capj/.env` à partir de `.env.production.example`. Ce fichier n'est ensuite plus jamais réécrit : pour changer un réglage, le modifier sur le VPS (`nano ~/capj/.env`) puis `docker compose up -d`.
+Au premier déploiement, le VPS crée l'utilisateur et la base `capj` dans le conteneur `postgresql-iuel-postgresql-1` (mot de passe tiré au hasard), puis `~/capj/.env` à partir de `.env.production.example`. Ce fichier n'est ensuite plus jamais réécrit, sauf les réglages venus de GitHub (domaine, paiement, clés Stripe) : pour changer un autre réglage, le modifier sur le VPS (`nano ~/capj/.env`) puis `docker compose up -d`.
 
 ### 4. Traefik
 Traefik tourne en réseau `host` sur le VPS et redirige déjà tout le HTTP vers HTTPS. CapJ lui indique son réseau (`traefik.docker.network=capj_default`) : rien à régler.
