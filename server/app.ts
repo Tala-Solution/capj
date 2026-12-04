@@ -1197,6 +1197,8 @@ export function createApp(opts: AppOptions = {}) {
   });
 
   // Clôturer le cap en cours : les tickets non faits vont au cap suivant ou au backlog ; le cap suivant démarre.
+  // Clôturé avant sa date : le cap suivant est avancé d'autant de jours (même durée), sauf advance_next: false.
+  // Ce qui a été déplacé est noté sur le cap, pour pouvoir le défaire si un admin le rouvre.
   router.add('POST', '/api/caps/:id/close', async (ctx) => {
     const c = await requireChild<CapRow>(ctx, 'caps', ctx.params.id, { write: true });
     const caps = await projectCaps(c.project);
@@ -1205,12 +1207,51 @@ export function createApp(opts: AppOptions = {}) {
     const next = caps.find((x) => !x.closed_at && x.id !== c.row.id) ?? null;
     const unfinished = await all<TicketRow>('SELECT t.* FROM tickets t JOIN columns col ON col.id = t.column_id WHERE t.cap_id = ? AND t.deleted_at IS NULL AND col.is_done = 0', c.row.id);
     if (dest === 'next' && !next && unfinished.length) fail(400, "Il n'y a pas de cap suivant : renvoyez les tickets en réserve ou ajoutez d'abord un cap.");
+    const today = D.todayIso(new Date(now()));
+    const gain = D.daysUntil(c.row.target_date, today);
+    let shift = 0;
+    if (gain > 0 && next && ctx.body.advance_next !== false) {
+      let date = D.addDays(next.target_date, -gain);
+      if (date <= today) date = D.addDays(today, 1);
+      shift = D.daysUntil(next.target_date, date);
+    }
     await tx(async () => {
       for (const t of unfinished) await moveToCap(t, dest === 'next' ? next!.id : null, c.user.id);
-      await run('UPDATE caps SET closed_at = now(), left_count = ? WHERE id = ?', unfinished.length, c.row.id);
+      if (shift > 0) await run('UPDATE caps SET target_date = ? WHERE id = ?', D.addDays(next!.target_date, -shift), next!.id);
+      // Clôture anticipée : le cap finit aujourd'hui (le suivant commence demain) ; la date prévue reste pour le bilan.
+      if (gain > 0) await run('UPDATE caps SET planned_target_date = target_date, target_date = ? WHERE id = ?', today, c.row.id);
+      await run(`UPDATE caps SET closed_at = now(), left_count = ?, carried_ticket_ids = ?, carried_to_cap_id = ?, next_shift_days = ?, next_shift_cap_id = ?
+        WHERE id = ?`, unfinished.length, JSON.stringify(unfinished.map((t) => t.id)), dest === 'next' ? next?.id ?? null : null,
+        shift || null, shift ? next!.id : null, c.row.id);
     });
     broadcast(c.project.id, { type: 'changed', by: c.user.id });
-    return { moved: unfinished.length, next_cap_id: next?.id ?? null };
+    return { moved: unfinished.length, next_cap_id: next?.id ?? null, next_advanced_days: shift };
+  });
+
+  // Rouvrir un cap clôturé (admin) : seulement le dernier clôturé. Il redevient le cap en cours ; les tickets reportés
+  // à sa clôture (et toujours au même endroit) y reviennent, et la date du cap suivant reprend sa valeur.
+  router.add('POST', '/api/caps/:id/reopen', async (ctx) => {
+    const c = await requireChild<CapRow>(ctx, 'caps', ctx.params.id, { write: true });
+    if (!c.isAdmin) fail(403, 'Seul un admin peut rouvrir un cap.');
+    if (!c.row.closed_at) fail(409, 'Ce cap est déjà ouvert.');
+    const caps = await projectCaps(c.project);
+    if (caps.filter((x) => x.closed_at).at(-1)?.id !== c.row.id) fail(409, 'Seul le dernier cap clôturé peut être rouvert.');
+    let back = 0;
+    await tx(async () => {
+      await run(`UPDATE caps SET closed_at = NULL, left_count = NULL, carried_ticket_ids = NULL, carried_to_cap_id = NULL,
+        next_shift_days = NULL, next_shift_cap_id = NULL, target_date = COALESCE(planned_target_date, target_date), planned_target_date = NULL
+        WHERE id = ?`, c.row.id);
+      const shifted = c.row.next_shift_cap_id ? caps.find((x) => x.id === c.row.next_shift_cap_id && !x.closed_at) : null;
+      if (shifted && c.row.next_shift_days) await run('UPDATE caps SET target_date = ? WHERE id = ?', D.addDays(shifted.target_date, c.row.next_shift_days), shifted.id);
+      let ids: number[] = [];
+      try { ids = JSON.parse(c.row.carried_ticket_ids || '[]'); } catch { ids = []; }
+      for (const id of ids) {
+        const t = await one<TicketRow>('SELECT * FROM tickets WHERE id = ? AND project_id = ? AND deleted_at IS NULL', Number(id), c.project.id);
+        if (t && t.cap_id === c.row.carried_to_cap_id) { await moveToCap(t, c.row.id, c.user.id); back++; }
+      }
+    });
+    broadcast(c.project.id, { type: 'changed', by: c.user.id });
+    return { ok: true, moved_back: back };
   });
 
   // ===================================================================

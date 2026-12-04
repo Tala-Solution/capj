@@ -40,6 +40,7 @@ export interface Ticket {
 export interface Cap {
   id: number; project_id: number; name: string; description: string; target_date: string; start_date: string;
   closed_at: string | null; left_count: number | null; total: number; done: number; active: boolean;
+  planned_target_date: string | null; carried_ticket_ids: string | null; next_shift_days: number | null; next_shift_cap_id: number | null;
 }
 export interface Member { id: number; name: string; role: Role }
 export interface Domain { id: number; name: string; decider_id: number | null }

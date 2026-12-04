@@ -47,6 +47,7 @@ export interface TicketRow {
 export interface CapRow {
   id: number; org_id: number; project_id: number; name: string; description: string; target_date: string;
   closed_at: string | null; left_count: number | null; created_at: string;
+  planned_target_date: string | null; carried_ticket_ids: string | null; carried_to_cap_id: number | null; next_shift_days: number | null; next_shift_cap_id: number | null;
 }
 // Commentaire sur un ticket.
 export interface CommentRow {

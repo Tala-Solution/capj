@@ -285,3 +285,11 @@ CREATE TABLE IF NOT EXISTS stripe_events (
   type TEXT NOT NULL,
   received_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Clôture d'un cap : ce qu'il faut défaire si un admin le rouvre (tickets reportés, date du cap suivant avancée).
+ALTER TABLE caps ADD COLUMN IF NOT EXISTS carried_ticket_ids TEXT;      -- JSON : tickets non faits déplacés à la clôture
+ALTER TABLE caps ADD COLUMN IF NOT EXISTS carried_to_cap_id INTEGER;    -- où ils sont allés (NULL = réserve)
+ALTER TABLE caps ADD COLUMN IF NOT EXISTS next_shift_days INTEGER;      -- jours d'avance donnés au cap suivant
+ALTER TABLE caps ADD COLUMN IF NOT EXISTS next_shift_cap_id INTEGER;
+-- Clôture anticipée : la date du cap devient le jour de clôture ; la date cible prévue est gardée pour le bilan.
+ALTER TABLE caps ADD COLUMN IF NOT EXISTS planned_target_date DATE;

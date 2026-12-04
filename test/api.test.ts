@@ -327,9 +327,36 @@ test('Caps et backlog : cap en cours, backlog sans date, sortie du cap, clôture
   assert.equal(close.status, 200);
   assert.equal(close.data.moved, mine.length - doneOnes.length);
   board = await load();
-  const closed = board.caps.find((x: Json) => x.id === cap1.id);
+  let closed = board.caps.find((x: Json) => x.id === cap1.id);
   assert.ok(closed.closed_at); assert.equal(closed.left_count, mine.length - doneOnes.length); assert.equal(closed.done, doneOnes.length);
   assert.equal(board.active_cap_id, cap2.data.id, 'le cap suivant démarre');
+  // Clôture anticipée : le cap finit aujourd'hui (date prévue gardée) et le cap suivant est avancé d'autant (même durée).
+  const today = D.todayIso();
+  const gain = D.daysUntil('2027-04-12', today);
+  assert.equal(closed.target_date, today); assert.equal(closed.planned_target_date, '2027-04-12');
+  assert.equal(close.data.next_advanced_days, gain);
+  assert.equal(board.caps.find((x: Json) => x.id === cap2.data.id).target_date, D.addDays('2027-06-30', -gain));
+  assert.equal(board.caps.find((x: Json) => x.id === cap2.data.id).start_date, D.addDays(today, 1), 'le cap suivant commence le lendemain de la clôture');
+
+  // Rouvrir : admin seulement, dernier cap clôturé ; tickets reportés et date du cap suivant reviennent.
+  assert.equal((await collab.call('POST', `/api/caps/${cap1.id}/reopen`)).status, 403, 'réservé aux admins');
+  assert.equal((await admin.call('POST', `/api/caps/${cap2.data.id}/reopen`)).status, 409, 'cap déjà ouvert');
+  const reopen = await admin.call('POST', `/api/caps/${cap1.id}/reopen`);
+  assert.equal(reopen.status, 200); assert.equal(reopen.data.moved_back, mine.length - doneOnes.length);
+  board = await load();
+  const back = board.caps.find((x: Json) => x.id === cap1.id);
+  assert.equal(back.closed_at, null); assert.equal(back.target_date, '2027-04-12'); assert.equal(back.planned_target_date, null);
+  assert.equal(board.caps.find((x: Json) => x.id === cap2.data.id).target_date, '2027-06-30', 'le cap suivant reprend sa date');
+  assert.equal(board.active_cap_id, cap1.id, 'le cap rouvert redevient le cap en cours');
+  assert.equal(board.tickets.filter((t: Json) => t.cap_id === cap1.id).length, mine.length, 'les tickets reportés reviennent');
+
+  // Nouvelle clôture, sans avancer le cap suivant.
+  const close2 = await collab.call('POST', `/api/caps/${cap1.id}/close`, { unfinished: 'next', advance_next: false });
+  assert.equal(close2.status, 200); assert.equal(close2.data.next_advanced_days, 0);
+  board = await load();
+  closed = board.caps.find((x: Json) => x.id === cap1.id);
+  assert.ok(closed.closed_at);
+  assert.equal(board.caps.find((x: Json) => x.id === cap2.data.id).target_date, '2027-06-30');
 
   // Un cap clôturé ne reçoit plus de tickets, ne perd pas les siens et ne se supprime pas.
   assert.equal((await admin.call('PATCH', `/api/tickets/${blId}`, { cap_id: cap1.id })).status, 409);

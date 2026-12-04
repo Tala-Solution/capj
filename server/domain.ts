@@ -166,18 +166,24 @@ export function burndown(project: WorkCalendar & { start_date: string; target_da
 // ---------- Caps ----------
 // Un projet avance par caps successifs. Le cap en cours est le premier non clôturé, dans l'ordre des dates :
 // c'est lui qui donne le compte à rebours et la courbe d'avancement.
-export interface CapLike { id: number; target_date: string; closed_at: string | null }
+export interface CapLike { id: number; target_date: string; closed_at: string | Date | null }
 export function sortCaps<T extends CapLike>(caps: T[]): T[] {
   return [...caps].sort((a, b) => a.target_date.localeCompare(b.target_date) || a.id - b.id);
 }
 export function activeCap<T extends CapLike>(caps: T[]): T | null {
   return sortCaps(caps).find((c) => !c.closed_at) ?? null;
 }
-// Début d'un cap : le lendemain de la date du cap précédent, ou le début du projet pour le premier.
+// Jour (à Paris) de la clôture d'un cap.
+export const closedDay = (closedAt: string | Date) => todayIso(new Date(closedAt));
+export const addDays = (dayIso: string, n: number) => iso(new Date(parseDay(dayIso).getTime() + n * 86400000));
+// Début d'un cap : le lendemain de la fin du cap précédent (sa date, ou le jour de sa clôture si elle est plus tôt),
+// ou le début du projet pour le premier.
 export function capStart(projectStart: string, caps: CapLike[], capId: number): string {
   const sorted = sortCaps(caps);
   const i = sorted.findIndex((c) => c.id === capId);
   if (i <= 0) return projectStart;
-  const next = iso(new Date(parseDay(sorted[i - 1].target_date).getTime() + 86400000));
+  const prev = sorted[i - 1];
+  const end = prev.closed_at && closedDay(prev.closed_at) < prev.target_date ? closedDay(prev.closed_at) : prev.target_date;
+  const next = addDays(end, 1);
   return next > projectStart ? next : projectStart;
 }

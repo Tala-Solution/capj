@@ -15,9 +15,13 @@ export const openCaps = (board: Board): Cap[] => board.caps.filter((c) => !c.clo
 
 // Clôture d'un cap par rapport à sa date cible : « 6 j avant la cible », « à la date cible », « 2 j après la cible ».
 const closedDay = (closedAt: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date(closedAt));
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86_400_000);
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+// Date cible prévue d'un cap (avant une éventuelle clôture anticipée, qui ramène sa date au jour de clôture).
+export const plannedDate = (cap: Cap) => cap.planned_target_date ?? cap.target_date;
 export function closingGap(cap: Cap): string {
   if (!cap.closed_at) return '';
-  const days = Math.round((Date.parse(`${cap.target_date}T12:00:00Z`) - Date.parse(`${closedDay(cap.closed_at)}T12:00:00Z`)) / 86_400_000);
+  const days = Math.round((Date.parse(`${plannedDate(cap)}T12:00:00Z`) - Date.parse(`${closedDay(cap.closed_at)}T12:00:00Z`)) / 86_400_000);
   return days > 0 ? `${days} j avant la cible` : days < 0 ? `${-days} j après la cible` : 'à la date cible';
 }
 // Cap ouvert qui suit un cap donné (pour la clôture et la sortie d'un ticket).
@@ -67,7 +71,7 @@ export function CapsStrip({ board, viewCapId, onSelect, can, reload }: {
               )}
               <div role="listitem" className={cls}>
                 <button type="button" className="cap-main" aria-pressed={cap.id === viewCapId} onClick={() => onSelect(cap.id)}
-                  title={[cap.description ? `${cap.name} : ${cap.description}` : `Afficher ${cap.name} dans le tableau`, cap.closed_at && `Date cible : ${fmtDate(cap.target_date)}`].filter(Boolean).join('\n')}>
+                  title={[cap.description ? `${cap.name} : ${cap.description}` : `Afficher ${cap.name} dans le tableau`, cap.closed_at && `Date cible prévue : ${fmtDate(plannedDate(cap))}`].filter(Boolean).join('\n')}>
                   <span className="cap-etat">{state}</span>
                   <span className="cap-nom">{cap.name}</span>
                   <span className="cap-chiffres">{figures}</span>
@@ -106,6 +110,31 @@ function CapDialog({ board, cap, reload, onClose, onCloseCap, onCreated }: {
   const { toast, showError } = useToast();
   const { confirm } = useDialogs();
   const canDelete = !!cap && !cap.closed_at && openCaps(board).length > 1;
+  // Rouvrir : admin seulement, et seulement le dernier cap clôturé.
+  const canReopen = !!cap?.closed_at && board.role === 'admin' && board.caps.filter((c) => c.closed_at).at(-1)?.id === cap.id;
+  const reopen = async () => {
+    if (!cap) return;
+    let carried = 0;
+    try { carried = (JSON.parse(cap.carried_ticket_ids || '[]') as number[]).length; } catch { carried = 0; }
+    const shifted = cap.next_shift_days ? board.caps.find((c) => c.id === cap.next_shift_cap_id && !c.closed_at) : null;
+    const ok = await confirm({
+      title: `Rouvrir « ${cap.name} » ?`,
+      message: <>
+        <p style={{ margin: '0 0 8px' }}>Il redevient le cap en cours{cap.planned_target_date ? <>, avec sa date prévue du <b>{fmtDate(cap.planned_target_date)}</b></> : null}.</p>
+        <ul style={{ margin: 0, paddingLeft: 18 }}>
+          {carried > 0 && <li>Les {plural(carried, 'ticket')} reportés à la clôture y reviennent (s'ils n'ont pas changé de cap depuis).</li>}
+          {shifted && <li>{shifted.name} reprend sa date du {fmtDate(addDays(shifted.target_date, cap.next_shift_days!))}.</li>}
+          <li>Le bilan de clôture est effacé ; vous pourrez le clôturer de nouveau.</li>
+        </ul></>,
+      confirmLabel: 'Rouvrir le cap',
+    });
+    if (!ok) return;
+    try {
+      const r = await api<{ moved_back: number }>('POST', `/api/caps/${cap.id}/reopen`);
+      toast(`${cap.name} est rouvert${r.moved_back ? ` : ${plural(r.moved_back, 'ticket')} revenu${r.moved_back > 1 ? 's' : ''}` : ''}.`);
+      await reload(); onClose();
+    } catch (e) { showError(e); }
+  };
   const target = board.project.target_date;
   const [date, setDate] = useState(cap?.target_date ?? '');
   // Alerte « la date d'abord » : ce cap finirait après la date cible du projet.
@@ -160,6 +189,7 @@ function CapDialog({ board, cap, reload, onClose, onCloseCap, onCreated }: {
         <div className="row" style={{ marginTop: 8 }}>
           {canDelete && <button type="button" className="lien-danger" onClick={() => { void remove(); }}>Supprimer le cap</button>}
           {cap?.active && <Button ghost onClick={() => onCloseCap(cap)}>Clôturer ce cap…</Button>}
+          {canReopen && <Button ghost onClick={() => { void reopen(); }}>Rouvrir ce cap…</Button>}
           <span className="spacer" />
           <Button type="submit" primary noArrow>{cap ? 'Enregistrer' : 'Créer le cap'}</Button>
         </div>
@@ -174,12 +204,19 @@ export function CloseCapDialog({ board, cap, reload, onClose }: { board: Board; 
   const mine = board.tickets.filter((t) => t.cap_id === cap.id);
   const unfinished = mine.filter((t) => !isDoneTicket(board, t)).length;
   const next = nextOpenCap(board, cap.id);
+  // Clôture avant la date : le cap suivant peut être avancé d'autant de jours (il garde la même durée).
+  const today = todayIso();
+  const gain = dayDiff(cap.target_date, today);
+  let advanced = next && gain > 0 ? addDays(next.target_date, -gain) : null;
+  if (advanced && advanced <= today) advanced = addDays(today, 1);
+  const shift = next && advanced ? dayDiff(next.target_date, advanced) : 0;
   return (
     <Modal title={`Clôturer ${cap.name}`} onClose={onClose}>
       <Form onSubmit={async (f) => {
         const dest = val(f, 'dest') || 'backlog';
-        await api('POST', `/api/caps/${cap.id}/close`, { unfinished: dest });
-        toast(next ? `${cap.name} clôturé. ${next.name} démarre.` : `${cap.name} clôturé.`);
+        const advance = shift > 0 && (f.elements.namedItem('advance_next') as HTMLInputElement | null)?.checked === true;
+        await api('POST', `/api/caps/${cap.id}/close`, { unfinished: dest, advance_next: advance });
+        toast(next ? `${cap.name} clôturé. ${next.name} démarre${advance ? ` et finit le ${fmtDate(advanced)}` : ''}.` : `${cap.name} clôturé.`);
         await reload();
         onClose();
       }}>
@@ -195,6 +232,11 @@ export function CloseCapDialog({ board, cap, reload, onClose }: { board: Board; 
             <label className="option-cap"><input type="radio" name="dest" value="backlog" defaultChecked={!next} /><span>En <b>réserve</b>, sans date</span></label>
           </fieldset>
         ) : <p className="small">Tous les tickets sont faits. Bravo !</p>}
+        {gain > 0 && <p className="small">Clôture {gain} jour{gain > 1 ? 's' : ''} avant la date prévue ({fmtDate(cap.target_date)}) : le cap finit aujourd'hui.</p>}
+        {next && shift > 0 && (
+          <label className="option-cap"><input type="checkbox" name="advance_next" defaultChecked />
+            <span>Avancer <b>{next.name}</b> de {shift} jour{shift > 1 ? 's' : ''} : il finira le <b>{fmtDate(advanced)}</b> au lieu du {fmtDate(next.target_date)} (même durée).</span></label>
+        )}
         {!next && <p className="small muted">Aucun cap à venir : ajoutez-en un pour garder une date à tenir.</p>}
         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
           <Button type="submit" primary noArrow>{next ? `Clôturer · ${next.name} démarre` : 'Clôturer le cap'}</Button>
