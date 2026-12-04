@@ -67,7 +67,11 @@ export function Layout({ active = '', wide = false, children }: { active?: Secti
         <Link href="/profil" className="row" style={{ textDecoration: 'none', color: 'inherit' }} title="Mon profil">
           <Avatar name={me?.name} colorKey={me?.id} /><span className="small">{me?.name}</span>
         </Link>
-        <Button ghost small onClick={async () => { await api('POST', '/api/auth/logout'); navigate('/connexion'); }}>Déconnexion</Button>
+        <Button ghost small onClick={async () => {
+          await api('POST', '/api/auth/logout');
+          // Retour à la page d'accueil, rechargée entièrement : plus rien de la session précédente en mémoire.
+          window.location.assign('/');
+        }}>Déconnexion</Button>
       </header>
       <main id="main" className={wide ? 'wide' : undefined}>
         {banners.length > 0 && <div className="stack" style={{ marginBottom: 14 }}>{banners}</div>}
