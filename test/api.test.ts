@@ -454,22 +454,20 @@ test('Abonnement : mensuel résiliable à l\'échéance, rappel avant renouvelle
   assert.equal((await collab.call('POST', '/api/org/billing/cancel')).status, 403, 'résiliation réservée aux admins');
 });
 
-test('Suppression des données 90 jours après la fin de l\'abonnement, avec avertissement 7 jours avant', async () => {
+test('Fin d\'abonnement : retour à l\'offre Gratuit, sans lecture seule ni suppression des données', async () => {
   const c = await signupVerified('Nina', 'nina@collectif.fr');
   await c.call('POST', '/api/orgs', { name: 'Collectif' });
   await c.call('POST', '/api/projects', { name: 'Expo', target_date: '2027-06-01' });
-  assert.equal((await c.call('POST', '/api/org/billing/subscribe', { plan: 'demarrage', card: '4242424242424242' })).status, 200);
+  assert.equal((await c.call('POST', '/api/org/billing/subscribe', { plan: 'structure', card: '4242424242424242' })).status, 200);
   await c.call('POST', '/api/org/billing/cancel');
-  await c.call('POST', '/api/dev/period-end', { days: -83.5 });
-  await c.call('POST', '/api/dev/billing-jobs');
-  const b = (await c.call('GET', '/api/org/billing')).data;
-  assert.equal(b.read_only, true);
-  const mails = (await c.call('GET', '/api/dev/mails')).data.mails.filter((m: Json) => m.to_email === 'nina@collectif.fr' && /seront supprimées/.test(m.subject));
-  assert.equal(mails.length, 1, 'avertissement envoyé 7 jours avant la suppression');
-  assert.equal((await c.call('GET', '/api/org/export')).status, 200, 'export toujours possible en lecture seule');
   await c.call('POST', '/api/dev/period-end', { days: -91 });
   await c.call('POST', '/api/dev/billing-jobs');
-  assert.equal((await c.call('GET', '/api/me')).data.org, null, 'organisation supprimée après 90 jours');
+  await c.call('POST', '/api/dev/billing-jobs');
+  const b = (await c.call('GET', '/api/org/billing')).data;
+  assert.equal(b.plan, 'demarrage'); assert.equal(b.sub_status, 'free'); assert.equal(b.read_only, false);
+  const mails = (await c.call('GET', '/api/dev/mails')).data.mails.filter((m: Json) => m.to_email === 'nina@collectif.fr' && /seront supprimées/.test(m.subject));
+  assert.equal(mails.length, 0, 'aucun avertissement de suppression');
+  assert.ok((await c.call('GET', '/api/me')).data.org, 'organisation conservée');
 });
 
 test('Limite de membres de l\'offre : invitation bloquée avec message', async () => {
