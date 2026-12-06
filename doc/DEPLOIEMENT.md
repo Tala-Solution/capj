@@ -44,7 +44,7 @@ Variables de l'environnement `prod` :
 - `CAPJ_DOMAIN` = `capj.fr` (voir étape 1) ;
 - `PAIEMENT` = `beta` (accès gratuit) ou `stripe` (paiement en ligne). Vide : la valeur du `.env` du VPS ne change pas.
 
-Le domaine, le mode de paiement et les deux secrets Stripe sont réécrits dans `~/capj/.env` à chaque déploiement. Pour en changer, modifier le secret ou la variable sur GitHub, puis relancer le déploiement (Actions › Tests et déploiement › **Run workflow** sur la branche `production`). Avec `PAIEMENT=stripe`, le déploiement s'arrête avant de toucher au site si un secret Stripe manque ou si la clé n'a pas la forme d'une clé Stripe.
+Le domaine, le mode de paiement et les deux secrets Stripe sont réécrits dans `~/capj/.env` à chaque déploiement. Pour en changer, modifier le secret ou la variable sur GitHub, puis relancer le déploiement (Actions › Tests et déploiement › **Run workflow**). Avec `PAIEMENT=stripe`, le déploiement s'arrête avant de toucher au site si un secret Stripe manque ou si la clé n'a pas la forme d'une clé Stripe.
 
 L'image est publiée sous l'organisation **Tala-Solution** avec le jeton automatique de GitHub Actions : aucun jeton personnel à créer. Le paquet `capj` reste privé.
 
@@ -67,12 +67,8 @@ Tester tout de suite : `~/capj/deploy/backup.sh`. Les sauvegardes sont gardées 
 
 ## Déployer une nouvelle version
 
-1. Travailler sur `main` : à chaque push, GitHub vérifie les types, lance les tests et compile l'interface.
-2. Pour mettre en ligne : pousser `main` sur la branche `production`
-   ```powershell
-   git push origin main:production
-   ```
-   ou, dans GitHub › Actions › « Tests et déploiement », cliquer sur **Run workflow**.
+1. **Tout push sur `main` part en production automatiquement** : GitHub vérifie les types, lance les tests et compile l'interface ; si tout passe, il déploie. Des tests en échec bloquent le déploiement et la production reste sur la version précédente.
+2. Pour redéployer sans nouveau commit (par exemple après avoir changé un secret) : GitHub › Actions › « Tests et déploiement » › **Run workflow**. Une pull request lance seulement les tests.
 3. GitHub construit l'image, la publie, met à jour le conteneur sur le VPS et vérifie que `/api/health` répond. En cas d'échec, les derniers journaux s'affichent dans GitHub Actions ; pour remettre la version précédente, voir « Revenir en arrière ».
 
 Les tables sont créées ou mises à jour automatiquement au démarrage du conteneur.

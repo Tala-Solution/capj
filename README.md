@@ -64,7 +64,7 @@ L'abonnement et la facturation sont réservés aux admins, consultation comprise
 ## Production
 
 Déploiement sur le VPS Hostinger (Docker, Traefik, PostgreSQL du VPS, GitHub Actions) : **[doc/DEPLOIEMENT.md](doc/DEPLOIEMENT.md)**.
-Mise en ligne : `git push origin main:production`. Réglages de production : modèle `.env.production.example`.
+Mise en ligne : automatique à chaque `git push` sur `main` (si les tests passent). Réglages de production : modèle `.env.production.example`.
 
 Pendant la bêta, `PAIEMENT=beta` : pas de paiement (ni simulé), pas de lecture seule en fin d'essai, limites de l'offre Équipe.
 

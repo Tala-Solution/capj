@@ -1,8 +1,9 @@
 # =============================================================================
 # CapJ – tests, image Docker et déploiement sur le VPS Hostinger
-# - À chaque push sur main (et sur une pull request) : vérification des types, tests, compilation.
-# - Push sur la branche « production » (ou bouton « Run workflow ») : en plus, image Docker publiée
-#   sur GitHub (ghcr.io) puis déploiement sur le VPS par SSH, avec contrôle de santé.
+# - Pull request : vérification des types, tests et compilation seulement.
+# - Push sur main (ou sur « production », ou bouton « Run workflow ») : si les tests passent, image Docker
+#   publiée sur GitHub (ghcr.io) puis déploiement automatique sur le VPS par SSH, avec contrôle de santé.
+#   Des tests en échec bloquent le déploiement : la production reste sur la version précédente.
 # L'image est publiée sous l'organisation du dépôt : ghcr.io/tala-solution/capj (jeton automatique de GitHub Actions).
 # Secrets de l'environnement GitHub « prod » (Settings › Environments › prod) :
 #   VPS_HOST (187.77.171.192), VPS_USERNAME (root), VPS_SSH_KEY (clé privée de déploiement),
@@ -57,7 +58,8 @@ jobs:
   image:
     name: Image Docker
     needs: tests
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/production'
+    # Déploiement automatique : tout push sur main (ou production), jamais une pull request.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/production'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -88,6 +90,10 @@ jobs:
     needs: image
     runs-on: ubuntu-latest
     environment: prod
+    # Un seul déploiement à la fois : deux push rapprochés se déploient l'un après l'autre, dans l'ordre.
+    concurrency:
+      group: deploiement-production
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: read   # le VPS télécharge l'image privée avec le jeton (temporaire) de ce déploiement
