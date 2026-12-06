@@ -686,7 +686,7 @@ export function createApp(opts: AppOptions = {}) {
   // Abonnement et facturation : réservés aux admins (consultation comprise).
   router.add('GET', '/api/org/billing', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
-    const plans = Object.entries(D.PLANS).filter(([k]) => k !== 'essai').map(([k]) => ({ key: k, ...planInfo(k as PlanKey), annual: D.planPrice(k as PlanKey, 'annuel') }));
+    const plans = Object.entries(D.PLANS).filter(([k]) => k !== 'essai').map(([k]) => ({ key: k, ...planInfo(k as PlanKey), annual: D.planPrice(k as PlanKey, 'annuel'), recommended: k === D.RECOMMENDED_PLAN }));
     return {
       plan: c.org.plan, billing_cycle: c.org.billing_cycle, sub_status: c.org.sub_status, trial_ends_at: c.org.trial_ends_at, read_only: isReadOnly(c.org),
       purge_at: isReadOnly(c.org) ? readOnlySince(c.org) + D.READONLY_RETENTION_DAYS * DAY : null,

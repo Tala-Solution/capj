@@ -7,11 +7,13 @@ export interface Plan { label: string; members: number; projects: number; price:
 export const PLANS: Record<PlanKey, Plan> = {
   essai:     { label: 'Démarrage', members: 5,        projects: 3,        price: 0 },  // ancienne offre, convertie en Démarrage
   demarrage: { label: 'Démarrage', members: 5,        projects: 3,        price: 0 },
-  equipe:    { label: 'Équipe',    members: 15,       projects: Infinity, price: 19 },
+  equipe:    { label: 'Équipe',    members: 15,       projects: 10,       price: 19 },
   structure: { label: 'Structure', members: 30,       projects: Infinity, price: 29 },
   illimite:  { label: 'Illimité',  members: Infinity, projects: Infinity, price: 59 },
 };
 // Offres payantes (souscrites par carte) ; Démarrage est gratuit et n'a pas d'abonnement.
+// Offre mise en avant (vitrine et page Abonnement) : décision du 6 décembre 2026.
+export const RECOMMENDED_PLAN: PlanKey = 'structure';
 export const isPaidPlan = (k: PlanKey): boolean => PLANS[k].price > 0;
 export const TRIAL_DAYS = 14; // n'est plus utilisé pour les nouvelles organisations (Démarrage gratuit depuis le 6 décembre 2026)
 export const READONLY_RETENTION_DAYS = 90;

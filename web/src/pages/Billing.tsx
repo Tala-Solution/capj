@@ -55,7 +55,7 @@ export function BillingPage() {
     <Layout active="abonnement">
       <div className="stack">
         <div><Pastille>Votre offre</Pastille><h1>Abonnement</h1></div>
-        {b.paiement === 'beta' && <div className="notice"><b>Accès gratuit.</b> Le paiement en ligne arrive bientôt. En attendant, votre organisation profite gratuitement des limites de l'offre Équipe (15 membres, projets illimités).</div>}
+        {b.paiement === 'beta' && <div className="notice"><b>Accès gratuit.</b> Le paiement en ligne arrive bientôt. En attendant, votre organisation profite gratuitement des limites de l'offre Équipe (15 membres, 10 projets actifs).</div>}
         {b.payment_issue && <div className="banner-warn">Le dernier paiement n'est pas passé. Nous réessayons automatiquement ; mettez à jour votre moyen de paiement pour éviter l'interruption du service.{' '}
           <Button small onClick={openPortal} disabled={busy}>Mettre à jour</Button></div>}
         {b.paiement === 'beta' ? null : b.read_only ? (
@@ -84,8 +84,8 @@ export function BillingPage() {
           const onFree = b.sub_status !== 'active';
           const isCurrent = free ? onFree : b.sub_status === 'active' && b.plan === p.key && b.billing_cycle === c;
           return (
-            <div key={p.key} className={`card plan ${(free ? onFree : b.plan === p.key && b.sub_status === 'active') ? 'current' : ''}`}>
-              <h2>{p.label}</h2>
+            <div key={p.key} className={`card plan ${(free ? onFree : b.plan === p.key && b.sub_status === 'active') ? 'current' : ''}${p.recommended ? ' recommande' : ''}`}>
+              <h2>{p.label}{p.recommended && <> <span className="pill accent">Recommandé</span></>}</h2>
               <div className="price">{free ? 'Gratuit' : c === 'annuel' ? `${p.annual} € HT/an` : `${p.price} € HT/mois`}</div>
               {free ? <div className="small muted">Sans limite de durée</div> : c === 'annuel' && <div className="small muted">2 mois offerts</div>}
               <ul className="small"><li>{p.members ? `${p.members} membres` : 'Membres illimités'}</li><li>{p.projects ? `${p.projects} projets actifs` : 'Projets illimités'}</li></ul>

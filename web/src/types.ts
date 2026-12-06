@@ -80,7 +80,7 @@ export interface OrgDetails {
   role: Role; members: OrgMember[]; invitations: Invitation[];
   usage: { members: number; pending: number; projects: number }; plan: PlanInfo;
 }
-export interface BillingPlan extends PlanInfo { key: string; annual: number }
+export interface BillingPlan extends PlanInfo { key: string; annual: number; recommended?: boolean }
 export interface Billing {
   plan: string; billing_cycle: 'mensuel' | 'annuel'; sub_status: string; trial_ends_at: number; read_only: boolean; purge_at: number | null;
   period_end: number | null; cancel_at_period_end: boolean;

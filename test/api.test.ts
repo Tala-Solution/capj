@@ -381,7 +381,7 @@ test('Projets : limite de l\'offre gratuite Démarrage, archivage, duplication s
   const billing = (await admin.call('GET', '/api/org/billing')).data;
   assert.equal(billing.invoices[0].amount_ht, 190, '2 mois offerts en annuel (Équipe 19 € × 10)');
   assert.deepEqual(billing.plans.map((x: Json) => [x.key, x.price, x.members, x.projects]),
-    [['demarrage', 0, 5, 3], ['equipe', 19, 15, null], ['structure', 29, 30, null], ['illimite', 59, null, null]]);
+    [['demarrage', 0, 5, 3], ['equipe', 19, 15, 10], ['structure', 29, 30, null], ['illimite', 59, null, null]]);
   const inv = await admin.call('GET', `/api/org/invoices/${billing.invoices[0].id}`);
   assert.ok(String(inv.data).includes('Facture'));
   const dup = await collab.call('POST', `/api/projects/${projectId}/duplicate`, { name: 'Copie' });

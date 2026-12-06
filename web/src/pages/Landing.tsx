@@ -11,8 +11,8 @@ import { LegalFooter } from './Legal';
 // Prix validés le 6 décembre 2026 (HT, par mois, par organisation). Démarrage : gratuit, sans limite de durée.
 const OFFRES: { nom: string; prix: string; annuel: string | null; membres: string; projets: string; vedette?: boolean }[] = [
   { nom: 'Démarrage', prix: 'Gratuit', annuel: null, membres: 'Jusqu\'à 5 membres', projets: '3 projets actifs' },
-  { nom: 'Équipe', prix: '19 €', annuel: '190 €', membres: 'Jusqu\'à 15 membres', projets: 'Projets illimités', vedette: true },
-  { nom: 'Structure', prix: '29 €', annuel: '290 €', membres: 'Jusqu\'à 30 membres', projets: 'Projets illimités' },
+  { nom: 'Équipe', prix: '19 €', annuel: '190 €', membres: 'Jusqu\'à 15 membres', projets: '10 projets actifs' },
+  { nom: 'Structure', prix: '29 €', annuel: '290 €', membres: 'Jusqu\'à 30 membres', projets: 'Projets illimités', vedette: true },
   { nom: 'Illimité', prix: '59 €', annuel: '590 €', membres: 'Membres illimités', projets: 'Projets illimités' },
 ];
 const FAQ = [
@@ -150,7 +150,7 @@ export function Landing() {
           <div className="v-offres">
             {OFFRES.map((o) => (
               <div key={o.nom} className={`v-offre${o.vedette ? ' vedette' : ''}`}>
-                <h3>{o.nom}</h3>
+                <h3>{o.nom}{o.vedette && <span className="v-recommande">Recommandé</span>}</h3>
                 <div className="v-prix">{o.prix}{o.annuel && <span> HT / mois</span>}</div>
                 <p>{o.membres} · {o.projets}</p>
                 <p className="v-annuel">{o.annuel ? `ou ${o.annuel} HT / an (2 mois offerts)` : 'Sans carte bancaire, sans limite de durée'}</p>
