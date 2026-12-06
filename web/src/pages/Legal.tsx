@@ -95,8 +95,8 @@ export function Cgu() {
         <li>Les membres d'une organisation agissent sous la responsabilité de celle-ci.</li>
       </ul>
 
-      <h2>4. Essai gratuit</h2>
-      <p>Toute nouvelle organisation bénéficie d'un essai gratuit de 14 jours, sans carte bancaire, limité à 5 membres et 1 projet actif. L'essai peut être prolongé une fois, de 14 jours, sur demande écrite à <Mail />. À la fin de l'essai sans abonnement, l'organisation passe en lecture seule : les données restent consultables et sont conservées 90 jours.</p>
+      <h2>4. Offre gratuite Démarrage</h2>
+      <p>Toute nouvelle organisation démarre sur l'offre Démarrage, gratuite, sans carte bancaire et sans limite de durée, limitée à 5 membres et 3 projets actifs. TALA peut faire évoluer le contenu de cette offre gratuite en prévenant les administrateurs par e-mail au moins 30 jours à l'avance.</p>
 
       <h2>5. Offres, prix et paiement</h2>
       <ul>
@@ -113,7 +113,7 @@ export function Cgu() {
         <li><b>Paiement annuel : 2 mois offerts.</b> L'abonnement est payé d'avance pour un an et n'est pas remboursable en cours d'année ; l'accès reste ouvert jusqu'à son terme.</li>
         <li><b>Renouvellement de l'abonnement annuel.</b> Il est reconduit automatiquement pour un an. Au moins 45 jours avant l'échéance, les administrateurs reçoivent un e-mail qui rappelle la date de renouvellement et la date limite pour s'y opposer, fixée à la veille de l'échéance. L'opposition se fait sans frais, depuis la page Abonnement ou par e-mail à <Mail />.</li>
         <li><b>Changement d'offre.</b> Il est possible à tout moment et prend effet immédiatement.</li>
-        <li><b>Après la fin de l'abonnement.</b> L'organisation passe en lecture seule ; ses données sont conservées 90 jours, puis supprimées. Un administrateur peut les exporter à tout moment avant cette suppression.</li>
+        <li><b>Après la fin de l'abonnement.</b> L'organisation revient sur l'offre gratuite Démarrage. Ses données sont conservées ; si elle dépasse les limites de cette offre, elle ne peut plus ajouter de membre ni de projet actif tant qu'elle n'est pas revenue sous ces limites ou n'a pas repris une offre payante.</li>
       </ul>
 
       <h2>7. Règles d'utilisation</h2>
@@ -188,7 +188,6 @@ export function Confidentialite() {
       <h2>Durées de conservation</h2>
       <ul>
         <li>Compte et contenus : pendant toute la durée d'utilisation du service.</li>
-        <li>Organisation sans abonnement (fin d'essai ou résiliation) : 90 jours, puis suppression.</li>
         <li>Projets placés dans la corbeille : 30 jours, puis suppression.</li>
         <li>Factures : 10 ans, durée imposée par la loi.</li>
         <li>Sauvegardes : 30 jours.</li>

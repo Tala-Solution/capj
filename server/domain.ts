@@ -3,13 +3,17 @@ import type { Cycle, PlanKey } from './types.ts';
 
 // ---------- Offres (section 10 du cahier des charges) ----------
 export interface Plan { label: string; members: number; projects: number; price: number }
+// Grille du 6 décembre 2026 : Démarrage gratuit (sans limite de durée, plus d'essai), offres payantes HT par mois.
 export const PLANS: Record<PlanKey, Plan> = {
-  essai:     { label: 'Essai',     members: 5,  projects: 1,        price: 0 },
-  demarrage: { label: 'Démarrage', members: 5,  projects: 3,        price: 19 },
-  equipe:    { label: 'Équipe',    members: 15, projects: Infinity, price: 29 },
-  structure: { label: 'Structure', members: 30, projects: Infinity, price: 49 },
+  essai:     { label: 'Démarrage', members: 5,        projects: 3,        price: 0 },  // ancienne offre, convertie en Démarrage
+  demarrage: { label: 'Démarrage', members: 5,        projects: 3,        price: 0 },
+  equipe:    { label: 'Équipe',    members: 15,       projects: Infinity, price: 19 },
+  structure: { label: 'Structure', members: 30,       projects: Infinity, price: 29 },
+  illimite:  { label: 'Illimité',  members: Infinity, projects: Infinity, price: 59 },
 };
-export const TRIAL_DAYS = 14; // décidé le 3 décembre 2026 (prolongation possible sur demande)
+// Offres payantes (souscrites par carte) ; Démarrage est gratuit et n'a pas d'abonnement.
+export const isPaidPlan = (k: PlanKey): boolean => PLANS[k].price > 0;
+export const TRIAL_DAYS = 14; // n'est plus utilisé pour les nouvelles organisations (Démarrage gratuit depuis le 6 décembre 2026)
 export const READONLY_RETENTION_DAYS = 90;
 // Rappel avant le renouvellement d'un abonnement annuel : entre 3 mois et 1 mois avant l'échéance
 // (information sur la reconduction tacite, art. L215-1 et L215-3 du code de la consommation).

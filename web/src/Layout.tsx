@@ -44,7 +44,7 @@ export function Layout({ active = '', wide = false, children }: { active?: Secti
   if (org?.read_only) {
     banners.push(
       <div key="ro" className="banner-warn row">
-        L'essai est terminé : l'organisation est en lecture seule. Vos données sont conservées 90 jours.
+        L'organisation est en lecture seule. Vos données sont conservées.
         {isAdmin ? <Link className="btn primary" href="/abonnement">Choisir une offre</Link> : <span>Contactez un admin.</span>}
       </div>,
     );

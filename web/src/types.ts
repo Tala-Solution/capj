@@ -10,7 +10,7 @@ export interface User {
 export interface OrgSummary { id: number; name: string; logo: string | null; role: Role }
 export interface CurrentOrg {
   id: number; name: string; logo: string | null; role: Role; plan: string;
-  sub_status: 'trial' | 'active'; trial_ends_at: number; read_only: boolean;
+  sub_status: 'trial' | 'free' | 'active' | 'ended'; trial_ends_at: number; read_only: boolean; // free = Démarrage gratuit
 }
 export interface MeResponse { user: User | null; orgs?: OrgSummary[]; org?: CurrentOrg | null; dev?: boolean }
 
@@ -74,7 +74,7 @@ export interface Decision {
 
 export interface OrgMember { id: number; name: string; email: string; role: Role; joined_at: string; last_access: string | null }
 export interface Invitation { id: number; email: string; role: Role; expires_at: number; status: string }
-export interface PlanInfo { label: string; members: number; projects: number | null; price: number }
+export interface PlanInfo { label: string; members: number | null; projects: number | null; price: number } // null = illimité
 export interface OrgDetails {
   org: { id: number; name: string; logo: string | null; plan: string; billing_cycle: string; sub_status: string; trial_ends_at: number; read_only: boolean };
   role: Role; members: OrgMember[]; invitations: Invitation[];

@@ -175,9 +175,10 @@ export function createApp(opts: AppOptions = {}) {
   function isReadOnly(org: OrgRow): boolean { return !beta && ((org.sub_status === 'trial' && now() > org.trial_ends_at) || org.sub_status === 'ended'); }
   const readOnlySince = (org: OrgRow) => (org.sub_status === 'ended' ? org.period_end ?? now() : org.trial_ends_at);
   // Limites de l'offre ; pendant la bêta gratuite, une organisation à l'essai a celles de l'offre Équipe.
-  function limitsOf(org: OrgRow): D.Plan { return beta && org.plan === 'essai' ? D.PLANS.equipe : D.PLANS[org.plan]; }
+  // Mode bêta (paiement non ouvert) : l'offre gratuite profite des limites d'Équipe, faute de pouvoir changer d'offre.
+  function limitsOf(org: OrgRow): D.Plan { return beta && !D.isPaidPlan(org.plan) ? D.PLANS.equipe : D.PLANS[org.plan]; }
   function requireWritable<C extends OrgCtx>(c: C): C {
-    if (isReadOnly(c.org)) fail(402, "L'essai est terminé : l'organisation est en lecture seule. Choisissez une offre pour continuer.", { code: 'READ_ONLY' });
+    if (isReadOnly(c.org)) fail(402, "L'organisation est en lecture seule. Choisissez une offre pour continuer.", { code: 'READ_ONLY' });
     return c;
   }
   // Projet accessible : même organisation que l'utilisateur, sinon 404 (on ne révèle pas son existence).
@@ -337,7 +338,8 @@ export function createApp(opts: AppOptions = {}) {
     const name = String(ctx.body.name || '').trim();
     if (!name) fail(400, "Donnez un nom à votre organisation.");
     const id = await tx(async () => {
-      const r = await run('INSERT INTO orgs (name, trial_ends_at) VALUES (?,?)', name.slice(0, 80), now() + D.TRIAL_DAYS * DAY);
+      // Toute nouvelle organisation démarre sur l'offre Démarrage gratuite, sans limite de durée.
+      const r = await run("INSERT INTO orgs (name, trial_ends_at, plan, sub_status) VALUES (?,?,'demarrage','free')", name.slice(0, 80), now());
       const orgId = Number(r.lastInsertRowid);
       await run("INSERT INTO members (org_id, user_id, role, last_access) VALUES (?,?,'admin',now())", orgId, u.id); // RG-01
       await run('UPDATE users SET current_org_id = ? WHERE id = ?', orgId, u.id);
@@ -359,7 +361,8 @@ export function createApp(opts: AppOptions = {}) {
     const projects = (await count('SELECT COUNT(*) n FROM projects WHERE org_id = ? AND archived = 0 AND deleted_at IS NULL', orgId));
     return { members, pending, projects };
   }
-  const planInfo = (plan: PlanKey) => { const p = D.PLANS[plan]; return { ...p, projects: p.projects === Infinity ? null : p.projects }; };
+  // Limites « illimité » envoyées comme null (Infinity n'existe pas en JSON).
+  const planInfo = (plan: PlanKey) => { const p = D.PLANS[plan]; return { ...p, members: p.members === Infinity ? null : p.members, projects: p.projects === Infinity ? null : p.projects }; };
 
   router.add('GET', '/api/org', async (ctx) => {
     const c = await requireOrg(ctx);
@@ -614,8 +617,10 @@ export function createApp(opts: AppOptions = {}) {
     const end = subPeriodEnd(sub);
     if (['canceled', 'incomplete_expired', 'unpaid'].includes(sub.status)) {
       if (org.stripe_subscription_id && org.stripe_subscription_id !== sub.id) return; // ancien abonnement, déjà remplacé
-      await run("UPDATE orgs SET sub_status = 'ended', cancel_at_period_end = 0, stripe_status = ?, period_end = ? WHERE id = ?",
-        sub.status, sub.ended_at ? sub.ended_at * 1000 : end ?? now(), org.id);
+      // Fin d'un abonnement payant : retour à l'offre Démarrage gratuite (plus de lecture seule). Au-delà de ses
+      // limites, l'organisation garde tout mais ne peut plus ajouter de membre ni de projet actif.
+      await run("UPDATE orgs SET plan = 'demarrage', sub_status = 'free', cancel_at_period_end = 0, stripe_status = ?, period_end = NULL, renewal_notice_for = NULL WHERE id = ?",
+        sub.status, org.id);
       return;
     }
     const price = sub.items?.data?.[0]?.price;
@@ -698,6 +703,7 @@ export function createApp(opts: AppOptions = {}) {
     const { plan, cycle = 'mensuel', card } = ctx.body;
     if (stripe && c.org.stripe_status === 'past_due') fail(409, "Un paiement est en attente : mettez d'abord à jour votre moyen de paiement.");
     if (!D.isPlanKey(plan) || plan === 'essai') fail(400, 'Offre inconnue.');
+    if (!D.isPaidPlan(plan)) fail(400, "Démarrage est gratuit : pour y revenir, résiliez votre abonnement (votre offre payante reste active jusqu'à son échéance).", { code: 'FREE_PLAN' });
     if (cycle !== 'mensuel' && cycle !== 'annuel') fail(400, 'Rythme de paiement inconnu.');
     const u = await orgUsage(c.org.id);
     const p = D.PLANS[plan];
@@ -715,8 +721,8 @@ export function createApp(opts: AppOptions = {}) {
         await syncSubscription(updated);
         return { ok: true };
       }
-      // Sinon : page de paiement Stripe. Pendant l'essai, le premier prélèvement a lieu à la fin des 14 jours
-      // (Stripe exige au moins 48 h d'essai restant, sinon le paiement est immédiat).
+      // Sinon : page de paiement Stripe, premier prélèvement immédiat. (Le report à la fin de l'essai ne concerne plus
+      // que d'éventuelles organisations restées à l'essai : il n'y en a plus depuis le 6 décembre 2026.)
       const trialEnd = c.org.sub_status === 'trial' && c.org.trial_ends_at - now() > 49 * 3600 * 1000 ? Math.floor(c.org.trial_ends_at / 1000) : undefined;
       const session = await stripe.post('/checkout/sessions', {
         mode: 'subscription', customer: await stripeCustomer(c), client_reference_id: String(c.org.id), locale: 'fr',
@@ -1635,8 +1641,8 @@ export function createApp(opts: AppOptions = {}) {
     // 1. Échéances passées : fin de l'abonnement si résilié, sinon renouvellement (paiement simulé : à brancher sur Stripe).
     //    Les abonnements Stripe sont renouvelés (ou arrêtés) par Stripe, qui prévient CapJ par webhook.
     for (const o of await all<OrgRow>("SELECT * FROM orgs WHERE sub_status = 'active' AND stripe_subscription_id IS NULL AND period_end IS NOT NULL AND period_end <= ?", now())) {
-      if (o.cancel_at_period_end) {
-        await run("UPDATE orgs SET sub_status = 'ended' WHERE id = ?", o.id);
+      if (o.cancel_at_period_end) { // abonnement résilié arrivé à échéance : retour à l'offre gratuite
+        await run("UPDATE orgs SET plan = 'demarrage', sub_status = 'free', cancel_at_period_end = 0, period_end = NULL, renewal_notice_for = NULL WHERE id = ?", o.id);
         out.ended++;
         continue;
       }

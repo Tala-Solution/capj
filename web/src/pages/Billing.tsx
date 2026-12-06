@@ -61,11 +61,12 @@ export function BillingPage() {
         {b.paiement === 'beta' ? null : b.read_only ? (
           <div className="banner-warn">{b.sub_status === 'ended' ? 'Abonnement terminé' : 'Essai terminé'} : lecture seule. Données conservées jusqu'au {fmtTs(b.purge_at ?? Date.now())}.</div>
         ) : b.sub_status === 'trial' ? <div className="notice">Essai gratuit jusqu'au {fmtTs(b.trial_ends_at)} (5 membres, 1 projet).</div>
+          : b.sub_status === 'free' ? <div className="notice">Offre actuelle : <b>Démarrage, gratuite</b> et sans limite de durée (5 membres, 3 projets actifs). Passez à une offre payante pour aller au-delà.</div>
           : (
             <div className="notice stack" style={{ gap: 8 }}>
               <span>Offre active : <b>{currentLabel}</b> ({b.billing_cycle}).{' '}
                 {b.period_end && (b.cancel_at_period_end
-                  ? <>Résiliation prise en compte : accès complet jusqu'au <b>{fmtTs(b.period_end)}</b>, puis lecture seule.</>
+                  ? <>Résiliation prise en compte : accès complet jusqu'au <b>{fmtTs(b.period_end)}</b>, puis retour à l'offre gratuite Démarrage.</>
                   : <>Prochain renouvellement automatique le <b>{fmtTs(b.period_end)}</b>.</>)}
               </span>
               {b.can_manage_payment && <span className="row"><Button small ghost onClick={openPortal} disabled={busy}>Moyen de paiement et factures</Button></span>}
@@ -79,14 +80,17 @@ export function BillingPage() {
           ))}
         </div>
         <div className="grid">{b.plans.map((p) => {
-          const isCurrent = b.sub_status === 'active' && b.plan === p.key && b.billing_cycle === c;
+          const free = p.price === 0; // Démarrage : gratuit, sans abonnement
+          const onFree = b.sub_status !== 'active';
+          const isCurrent = free ? onFree : b.sub_status === 'active' && b.plan === p.key && b.billing_cycle === c;
           return (
-            <div key={p.key} className={`card plan ${b.plan === p.key && b.sub_status === 'active' ? 'current' : ''}`}>
+            <div key={p.key} className={`card plan ${(free ? onFree : b.plan === p.key && b.sub_status === 'active') ? 'current' : ''}`}>
               <h2>{p.label}</h2>
-              <div className="price">{c === 'annuel' ? `${p.annual} € HT/an` : `${p.price} € HT/mois`}</div>
-              {c === 'annuel' && <div className="small muted">2 mois offerts</div>}
-              <ul className="small"><li>{p.members} membres</li><li>{p.projects ? `${p.projects} projets actifs` : 'Projets illimités'}</li></ul>
+              <div className="price">{free ? 'Gratuit' : c === 'annuel' ? `${p.annual} € HT/an` : `${p.price} € HT/mois`}</div>
+              {free ? <div className="small muted">Sans limite de durée</div> : c === 'annuel' && <div className="small muted">2 mois offerts</div>}
+              <ul className="small"><li>{p.members ? `${p.members} membres` : 'Membres illimités'}</li><li>{p.projects ? `${p.projects} projets actifs` : 'Projets illimités'}</li></ul>
               {b.paiement === 'beta' ? null : isCurrent ? <span className="pill accent">Offre actuelle</span>
+                : free ? <span className="small muted">Pour y revenir, résiliez votre abonnement ci-dessous.</span>
                 : <Button primary disabled={busy} onClick={() => choose(p)}>{b.sub_status === 'active' ? 'Changer pour cette offre' : 'Choisir'}</Button>}
             </div>
           );
@@ -100,27 +104,24 @@ export function BillingPage() {
             ))}</tbody></table>
           ) : <p className="muted">Aucune facture pour l'instant.</p>}
         </div>
-        {b.paiement !== 'beta' && b.sub_status !== 'ended' && !b.read_only && (
+        {b.paiement !== 'beta' && b.sub_status === 'active' && !b.read_only && (
           <div className="card stack" style={{ gap: 10 }}>
             <h2>Résilier l'abonnement</h2>
-            {b.sub_status === 'trial' ? (
-              <p className="muted" style={{ margin: 0 }}>Vous êtes en période d'essai : il n'y a rien à résilier. Sans abonnement, l'accès passe en lecture seule
-                le {fmtTs(b.trial_ends_at)} ; vos données sont gardées 90 jours, puis supprimées.</p>
-            ) : b.cancel_at_period_end ? (
+            {b.cancel_at_period_end ? (
               <>
                 <p style={{ margin: 0 }}>Résiliation prise en compte : accès complet jusqu'au <b>{b.period_end ? fmtTs(b.period_end) : 'terme de la période payée'}</b>,
-                  puis lecture seule. Vos données sont gardées 90 jours après cette date.</p>
+                  puis retour à l'offre gratuite Démarrage. Toutes vos données sont conservées.</p>
                 <div><Button onClick={async () => { try { await api('POST', '/api/org/billing/resume'); toast('Résiliation annulée : votre abonnement continue.'); reload(); } catch (e) { showError(e); } }}>Annuler la résiliation</Button></div>
               </>
             ) : (
               <>
                 <p className="muted" style={{ margin: 0 }}>Sans engagement : la résiliation prend effet à la fin de la période payée{b.period_end ? `, le ${fmtTs(b.period_end)}` : ''}.
-                  Vous gardez un accès complet jusque-là, puis l'organisation passe en lecture seule.</p>
+                  Vous gardez un accès complet jusque-là, puis l'organisation revient sur l'offre gratuite Démarrage (5 membres, 3 projets actifs), sans perdre de données.</p>
                 <div><Button danger onClick={async () => {
                   const ok = await confirm({
                     title: "Résilier l'abonnement ?",
                     message: <>Votre offre {currentLabel} reste active jusqu'au <b>{b.period_end ? fmtTs(b.period_end) : 'terme de la période payée'}</b>, sans frais
-                      ni remboursement de la période en cours. Ensuite, l'organisation passe en lecture seule et ses données sont gardées 90 jours.
+                      ni remboursement de la période en cours. Ensuite, l'organisation revient sur l'offre gratuite Démarrage : toutes les données sont conservées, mais au-delà de 5 membres et 3 projets actifs, vous ne pourrez plus en ajouter.
                       Vous pourrez annuler la résiliation jusqu'à cette date.</>,
                     confirmLabel: 'Résilier', cancelLabel: 'Garder mon abonnement', danger: true,
                   });

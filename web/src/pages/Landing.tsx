@@ -2,17 +2,18 @@
 // Version « plus d'images, moins de texte » validée le 4 décembre 2026 (maquette « Recommandation : A + B + C ») :
 // la vraie capture du tableau en tête, avant / avec CapJ, une semaine en quatre écrans, tarifs compacts, FAQ.
 // Les captures (web/public/vitrine) viennent d'un projet de démonstration, sans aucune donnée réelle.
-// Message central : CapJ fait livrer à l'heure. Pas de version bêta : essai gratuit de 14 jours, prolongeable sur demande.
+// Message central : CapJ fait livrer à l'heure. Depuis le 6 décembre 2026 : plus d'essai, l'offre Démarrage est gratuite sans limite de durée.
 import { useEffect } from 'react';
 import { Link } from '../router';
 import { Arrow } from '../ui';
 import { LegalFooter } from './Legal';
 
-// Prix validés le 3 décembre 2026 (HT, par mois, par organisation).
-const OFFRES = [
-  { nom: 'Démarrage', prix: '19 €', annuel: '190 €', membres: 'Jusqu\'à 5 membres', projets: '3 projets actifs' },
-  { nom: 'Équipe', prix: '29 €', annuel: '290 €', membres: 'Jusqu\'à 15 membres', projets: 'Projets illimités', vedette: true },
-  { nom: 'Structure', prix: '49 €', annuel: '490 €', membres: 'Jusqu\'à 30 membres', projets: 'Projets illimités' },
+// Prix validés le 6 décembre 2026 (HT, par mois, par organisation). Démarrage : gratuit, sans limite de durée.
+const OFFRES: { nom: string; prix: string; annuel: string | null; membres: string; projets: string; vedette?: boolean }[] = [
+  { nom: 'Démarrage', prix: 'Gratuit', annuel: null, membres: 'Jusqu\'à 5 membres', projets: '3 projets actifs' },
+  { nom: 'Équipe', prix: '19 €', annuel: '190 €', membres: 'Jusqu\'à 15 membres', projets: 'Projets illimités', vedette: true },
+  { nom: 'Structure', prix: '29 €', annuel: '290 €', membres: 'Jusqu\'à 30 membres', projets: 'Projets illimités' },
+  { nom: 'Illimité', prix: '59 €', annuel: '590 €', membres: 'Membres illimités', projets: 'Projets illimités' },
 ];
 const FAQ = [
   ['Pour quels projets ?', 'Tout projet qui a une date : un logiciel ou un site, le lancement d\'un produit, un événement, une campagne, un déménagement. Chaque projet a ses propres colonnes, domaines et types de tickets.'],
@@ -20,14 +21,14 @@ const FAQ = [
   ['Puis-je résilier à tout moment ?', 'Oui. En paiement mensuel, il n\'y a aucun engagement : vous résiliez en un clic depuis la page Abonnement, sans frais. L\'abonnement reste actif jusqu\'à la fin du mois déjà payé.'],
   ['Comment fonctionne le paiement annuel ?', 'Vous payez 10 mois pour 12, d\'avance. L\'année en cours n\'est pas remboursable, mais vous gardez l\'accès jusqu\'à son terme. L\'abonnement se renouvelle automatiquement : nous vous prévenons par e-mail 45 jours avant l\'échéance, et vous pouvez vous y opposer jusqu\'à la veille, sans frais.'],
   ['Pouvons-nous récupérer nos données ?', 'Oui. Un admin peut exporter à tout moment toutes les données de son organisation.'],
-  ['Que se passe-t-il à la fin de l\'essai ?', 'Sans abonnement, votre espace passe en lecture seule et vos données sont conservées 90 jours : rien n\'est perdu si vous choisissez une offre plus tard.'],
-  ['14 jours ne suffisent pas à mon équipe ?', 'Écrivez-nous à contact@tala-solution.com : nous prolongeons volontiers l\'essai de 14 jours, le temps que toute l\'équipe ait pu juger sur un vrai projet.'],
+  ['L\'offre Démarrage est-elle vraiment gratuite ?', 'Oui, sans carte bancaire et sans limite de durée, jusqu\'à 5 membres et 3 projets actifs. Passez à une offre payante quand votre équipe grandit.'],
+  ['Que se passe-t-il si je résilie ?', 'À la fin de la période payée, votre organisation revient sur l\'offre gratuite Démarrage. Rien n\'est supprimé ; au-delà de 5 membres et 3 projets actifs, vous ne pouvez simplement plus en ajouter.'],
   ['Des freelances peuvent-ils participer ?', 'Oui : invitez-les par e-mail comme collaborateurs. Ils comptent dans le nombre de membres de votre offre.'],
 ];
 const CONTACT = 'mailto:contact@tala-solution.com?subject=CapJ%20-%20D%C3%A9marrage%20accompagn%C3%A9';
 
 const Essai = ({ className = 'v-btn v-btn-violet' }: { className?: string }) => (
-  <Link href="/inscription" className={className}>Essayer 14 jours gratuitement<Arrow /></Link>
+  <Link href="/inscription" className={className}>Commencer gratuitement<Arrow /></Link>
 );
 
 // Une semaine avec CapJ : un écran par moment (captures 800 × 600).
@@ -150,13 +151,13 @@ export function Landing() {
             {OFFRES.map((o) => (
               <div key={o.nom} className={`v-offre${o.vedette ? ' vedette' : ''}`}>
                 <h3>{o.nom}</h3>
-                <div className="v-prix">{o.prix}<span> HT / mois</span></div>
+                <div className="v-prix">{o.prix}{o.annuel && <span> HT / mois</span>}</div>
                 <p>{o.membres} · {o.projets}</p>
-                <p className="v-annuel">ou {o.annuel} HT / an (2 mois offerts)</p>
+                <p className="v-annuel">{o.annuel ? `ou ${o.annuel} HT / an (2 mois offerts)` : 'Sans carte bancaire, sans limite de durée'}</p>
               </div>
             ))}
           </div>
-          <p className="v-texte-p v-centre">14 jours d'essai · Sans engagement · 2 mois offerts en annuel · <a href="#questions" className="v-souligne">Toutes les conditions</a></p>
+          <p className="v-texte-p v-centre">Démarrage gratuit · Sans engagement · 2 mois offerts en annuel · <a href="#questions" className="v-souligne">Toutes les conditions</a></p>
           <p className="v-texte-p v-centre">Besoin d'aide pour démarrer ? TALA lance votre premier projet avec vous, sur devis. <a href={CONTACT} className="v-souligne">Nous contacter</a></p>
         </div>
       </section>

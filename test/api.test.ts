@@ -365,14 +365,23 @@ test('Caps et backlog : cap en cours, backlog sans date, sortie du cap, clôture
   assert.equal((await admin.call('DELETE', `/api/caps/${cap2.data.id}`)).status, 409, 'on garde au moins un cap ouvert');
 });
 
-test('Projets : limite de l\'offre d\'essai, archivage, duplication sans tickets, corbeille', async () => {
-  const second = await admin.call('POST', '/api/projects', { name: 'Deuxième', target_date: '2027-06-01' });
-  assert.equal(second.status, 402, 'essai = 1 projet actif');
-  assert.equal(second.data.code, 'PLAN_LIMIT');
-  const sub = await admin.call('POST', '/api/org/billing/subscribe', { plan: 'demarrage', cycle: 'annuel', card: '4242 4242 4242 4242' });
+test('Projets : limite de l\'offre gratuite Démarrage, archivage, duplication sans tickets, corbeille', async () => {
+  // Démarrage (gratuit) : 3 projets actifs. On complète jusqu'à la limite, le suivant est refusé.
+  const extra: number[] = [];
+  for (;;) {
+    const r = await admin.call('POST', '/api/projects', { name: `Projet ${extra.length + 2}`, target_date: '2027-06-01' });
+    if (r.status !== 200) { assert.equal(r.status, 402); assert.equal(r.data.code, 'PLAN_LIMIT'); break; }
+    extra.push(r.data.id);
+    assert.ok(extra.length <= 2, 'Démarrage = 3 projets actifs');
+  }
+  assert.equal((await admin.call('POST', '/api/org/billing/subscribe', { plan: 'demarrage', cycle: 'mensuel', card: '4242424242424242' })).data.code, 'FREE_PLAN', 'Démarrage ne se paie pas');
+  const sub = await admin.call('POST', '/api/org/billing/subscribe', { plan: 'equipe', cycle: 'annuel', card: '4242 4242 4242 4242' });
   assert.equal(sub.status, 200);
+  for (const id of extra) await admin.call('PATCH', `/api/projects/${id}`, { archived: true });
   const billing = (await admin.call('GET', '/api/org/billing')).data;
-  assert.equal(billing.invoices[0].amount_ht, 190, '2 mois offerts en annuel');
+  assert.equal(billing.invoices[0].amount_ht, 190, '2 mois offerts en annuel (Équipe 19 € × 10)');
+  assert.deepEqual(billing.plans.map((x: Json) => [x.key, x.price, x.members, x.projects]),
+    [['demarrage', 0, 5, 3], ['equipe', 19, 15, null], ['structure', 29, 30, null], ['illimite', 59, null, null]]);
   const inv = await admin.call('GET', `/api/org/invoices/${billing.invoices[0].id}`);
   assert.ok(String(inv.data).includes('Facture'));
   const dup = await collab.call('POST', `/api/projects/${projectId}/duplicate`, { name: 'Copie' });
@@ -390,16 +399,15 @@ test('Projets : limite de l\'offre d\'essai, archivage, duplication sans tickets
   assert.equal((await admin.call('POST', '/api/org/billing/subscribe', { plan: 'equipe', card: '4000000000000002' })).status, 402, 'carte refusée');
 });
 
-test('Fin d\'essai : lecture seule avec carte de test', async () => {
+test('Démarrage gratuit : pas d\'essai, pas de lecture seule dans le temps', async () => {
   const c = await signupVerified('Marie', 'marie@asso.fr');
   await c.call('POST', '/api/orgs', { name: 'Asso' });
+  const me = (await c.call('GET', '/api/me')).data.org;
+  assert.equal(me.plan, 'demarrage'); assert.equal(me.sub_status, 'free'); assert.equal(me.read_only, false);
   const p = await c.call('POST', '/api/projects', { name: 'Fête', target_date: '2027-06-21', template: 'evenement' });
-  await c.call('POST', '/api/dev/expire-trial');
-  assert.equal((await c.call('POST', `/api/projects/${p.data.id}/tickets`, { title: 'x' })).status, 402);
-  assert.equal((await c.call('GET', `/api/projects/${p.data.id}`)).status, 200, 'lecture toujours possible');
-  assert.equal((await c.call('GET', '/api/me')).data.org.read_only, true);
-  assert.equal((await c.call('POST', '/api/org/billing/subscribe', { plan: 'demarrage', card: '4242424242424242' })).status, 200);
+  await c.call('POST', '/api/dev/expire-trial'); // ancienne échéance d'essai : sans effet sur l'offre gratuite
   assert.equal((await c.call('POST', `/api/projects/${p.data.id}/tickets`, { title: 'x' })).status, 200);
+  assert.equal((await c.call('GET', '/api/me')).data.org.read_only, false);
 });
 
 test('Abonnement : mensuel résiliable à l\'échéance, rappel avant renouvellement annuel', async () => {
@@ -409,7 +417,7 @@ test('Abonnement : mensuel résiliable à l\'échéance, rappel avant renouvelle
   assert.equal((await c.call('POST', '/api/org/billing/subscribe', { plan: 'equipe', cycle: 'mensuel', card: '4242424242424242' })).status, 200);
   let b = (await c.call('GET', '/api/org/billing')).data;
   assert.ok(b.period_end > Date.now() + 27 * 86400000 && b.period_end < Date.now() + 32 * 86400000, 'échéance dans un mois');
-  assert.equal(b.invoices[0].amount_ht, 29);
+  assert.equal(b.invoices[0].amount_ht, 19);
   assert.equal((await c.call('POST', '/api/org/billing/cancel')).status, 200);
   b = (await c.call('GET', '/api/org/billing')).data;
   assert.equal(b.cancel_at_period_end, true);
@@ -419,13 +427,13 @@ test('Abonnement : mensuel résiliable à l\'échéance, rappel avant renouvelle
   await c.call('POST', '/api/dev/period-end', { days: -1 });
   await c.call('POST', '/api/dev/billing-jobs');
   b = (await c.call('GET', '/api/org/billing')).data;
-  assert.equal(b.sub_status, 'ended');
-  assert.equal(b.read_only, true, 'lecture seule après l\'échéance');
+  assert.equal(b.sub_status, 'free'); assert.equal(b.plan, 'demarrage', 'retour à l\'offre gratuite après l\'échéance');
+  assert.equal(b.read_only, false, 'pas de lecture seule');
   // Annuel : renouvellement automatique, rappel une seule fois par échéance, 45 jours avant.
   assert.equal((await c.call('POST', '/api/org/billing/subscribe', { plan: 'structure', cycle: 'annuel', card: '4242424242424242' })).status, 200);
   b = (await c.call('GET', '/api/org/billing')).data;
   assert.equal(b.read_only, false);
-  assert.equal(b.invoices[0].amount_ht, 490, 'annuel = 10 mois');
+  assert.equal(b.invoices[0].amount_ht, 290, 'annuel = 10 mois');
   const notices = async () => (await c.call('GET', '/api/dev/mails')).data.mails
     .filter((m: Json) => m.to_email === 'lea@studio.fr' && /sera renouvelé/.test(m.subject));
   await c.call('POST', '/api/dev/billing-jobs');
@@ -579,8 +587,9 @@ function fakeStripe() {
       if (path === '/products' || path === '/tax_rates') return { id: `${path.slice(1, 4)}_${++n}`, ...params };
       if (path === '/checkout/sessions') {
         const price = prices.find((p) => p.id === params!.line_items[0].price)!;
-        subs.sub_1 = { id: 'sub_1', status: 'trialing', customer: 'cus_test', cancel_at_period_end: false, metadata: { org_id: String(params!.metadata.org_id) },
-          items: { data: [{ id: 'si_1', current_period_end: params!.subscription_data.trial_end, price: { id: price.id, metadata: price.metadata } }] } };
+        const trialEnd = params!.subscription_data.trial_end;
+        subs.sub_1 = { id: 'sub_1', status: trialEnd ? 'trialing' : 'active', customer: 'cus_test', cancel_at_period_end: false, metadata: { org_id: String(params!.metadata.org_id) },
+          items: { data: [{ id: 'si_1', current_period_end: trialEnd ?? Math.floor(Date.now() / 1000) + 30 * 86400, price: { id: price.id, metadata: price.metadata } }] } };
         return { id: 'cs_test_0123456789', url: 'https://checkout.stripe.test/c/cs_test_0123456789' };
       }
       if (path.startsWith('/subscriptions/')) { const s = subs[path.split('/').pop()!]; Object.assign(s, { cancel_at_period_end: params!.cancel_at_period_end ?? s.cancel_at_period_end }); return s; }
@@ -610,14 +619,14 @@ test('Stripe : page de paiement, retour, webhooks signés (facture, échec, fin)
     return fetch(url + '/api/stripe/webhook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Stripe-Signature': sig ?? signWebhook(payload, secret) }, body: payload });
   };
   try {
-    // 1. Choix de l'offre Équipe mensuelle : prix créé (29 € HT, TVA en sus), essai respecté, page Stripe renvoyée.
+    // 1. Choix de l'offre Équipe mensuelle : prix créé (19 € HT, TVA en sus), paiement immédiat, page Stripe renvoyée.
     const sub = await call('POST', '/api/org/billing/subscribe', { plan: 'equipe', cycle: 'mensuel' });
     assert.equal(sub.status, 200, JSON.stringify(sub.data));
     assert.match(sub.data.url, /^https:\/\/checkout\.stripe\.test\//);
     const price = fake.calls.find((c) => c.method === 'POST' && c.path === '/prices')!.params;
-    assert.equal(price.unit_amount, 2900); assert.equal(price.recurring.interval, 'month'); assert.equal(price.tax_behavior, 'exclusive');
+    assert.equal(price.unit_amount, 1900); assert.equal(price.recurring.interval, 'month'); assert.equal(price.tax_behavior, 'exclusive');
     const session = fake.calls.find((c) => c.path === '/checkout/sessions')!.params;
-    assert.ok(session.subscription_data.trial_end > Date.now() / 1000 + 13 * 86400, 'premier prélèvement à la fin des 14 jours d\'essai');
+    assert.equal(session.subscription_data.trial_end, undefined, 'plus d\'essai : premier prélèvement immédiat');
     assert.equal(session.subscription_data.default_tax_rates.length, 1, 'TVA appliquée');
     // 2. Retour de la page de paiement : abonnement actif immédiatement.
     assert.equal((await call('POST', '/api/org/billing/confirm', { session_id: 'cs_test_0123456789' })).data.ok, true);
@@ -625,25 +634,25 @@ test('Stripe : page de paiement, retour, webhooks signés (facture, échec, fin)
     assert.equal(b.sub_status, 'active'); assert.equal(b.plan, 'equipe'); assert.equal(b.paiement, 'stripe'); assert.equal(b.can_manage_payment, true);
     // 3. Webhooks : signature obligatoire, facture enregistrée une seule fois avec son PDF Stripe.
     assert.equal((await webhook({ id: 'evt_x', type: 'invoice.paid' }, 't=1,v1=faux')).status, 400, 'signature invalide refusée');
-    const paid = { id: 'evt_1', type: 'invoice.paid', data: { object: { id: 'in_1', number: 'CAPJ-0001', customer: 'cus_test', subscription: 'sub_1', total: 3480, subtotal: 2900, invoice_pdf: 'https://pay.stripe.test/in_1.pdf' } } };
+    const paid = { id: 'evt_1', type: 'invoice.paid', data: { object: { id: 'in_1', number: 'CAPJ-0001', customer: 'cus_test', subscription: 'sub_1', total: 2280, subtotal: 1900, invoice_pdf: 'https://pay.stripe.test/in_1.pdf' } } };
     assert.equal((await webhook(paid)).status, 200);
     assert.equal((await webhook(paid)).status, 200, 'événement rejoué : ignoré');
     b = (await call('GET', '/api/org/billing')).data;
-    assert.equal(b.invoices.length, 1); assert.equal(b.invoices[0].amount_ht, 29); assert.equal(b.invoices[0].number, 'CAPJ-0001');
+    assert.equal(b.invoices.length, 1); assert.equal(b.invoices[0].amount_ht, 19); assert.equal(b.invoices[0].number, 'CAPJ-0001');
     assert.equal((await call('GET', `/api/org/invoices/${b.invoices[0].id}`)).headers.get('location'), 'https://pay.stripe.test/in_1.pdf');
     // 4. Échec de paiement : un e-mail aux admins.
-    assert.equal((await webhook({ id: 'evt_2', type: 'invoice.payment_failed', data: { object: { id: 'in_2', customer: 'cus_test', attempt_count: 1, amount_due: 3480 } } })).status, 200);
+    assert.equal((await webhook({ id: 'evt_2', type: 'invoice.payment_failed', data: { object: { id: 'in_2', customer: 'cus_test', attempt_count: 1, amount_due: 2280 } } })).status, 200);
     assert.match((await lastMail('ines@stripe.test')).subject, /paiement de l'abonnement .* n'est pas passé/);
     // 5. Résiliation transmise à Stripe, puis portail client.
     assert.equal((await call('POST', '/api/org/billing/cancel')).status, 200);
     assert.equal(fake.subs.sub_1.cancel_at_period_end, true);
     assert.equal((await call('GET', '/api/org/billing')).data.cancel_at_period_end, true);
     assert.equal((await call('POST', '/api/org/billing/portal')).data.url, 'https://billing.stripe.test/p/1');
-    // 6. Fin de l'abonnement annoncée par Stripe : lecture seule.
+    // 6. Fin de l'abonnement annoncée par Stripe : retour à l'offre gratuite Démarrage.
     Object.assign(fake.subs.sub_1, { status: 'canceled', ended_at: Math.floor(Date.now() / 1000) });
     assert.equal((await webhook({ id: 'evt_3', type: 'customer.subscription.deleted', data: { object: { id: 'sub_1' } } })).status, 200);
     b = (await call('GET', '/api/org/billing')).data;
-    assert.equal(b.sub_status, 'ended'); assert.equal(b.read_only, true);
+    assert.equal(b.sub_status, 'free'); assert.equal(b.plan, 'demarrage'); assert.equal(b.read_only, false);
   } finally { await new Promise<void>((r) => app2.server.close(() => r())); }
 });
 

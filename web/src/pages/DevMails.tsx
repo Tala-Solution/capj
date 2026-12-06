@@ -28,7 +28,7 @@ export function DevMailsPage() {
         <p className="muted small">En production, ces e-mails partent par le serveur d'envoi configuré dans .env. Cette page n'existe qu'en développement.</p>
         <div className="row">
           <Button onClick={async () => { const r = await api<{ sent: number }>('POST', '/api/dev/daily-digest'); toast(`${r.sent} résumé(s) envoyé(s).`); reload(); }}>Envoyer le résumé quotidien</Button>
-          {org && <Button onClick={async () => { if (await confirm({ title: "Simuler la fin de l'essai ?", message: "L'organisation passera en lecture seule.", confirmLabel: 'Simuler' })) { await api('POST', '/api/dev/expire-trial'); navigate('/'); } }}>Simuler la fin de l'essai</Button>}
+          {org && <Button onClick={async () => { if (await confirm({ title: "Simuler l'ancienne fin d'essai ?", message: "L'organisation passera en lecture seule.", confirmLabel: 'Simuler' })) { await api('POST', '/api/dev/expire-trial'); navigate('/'); } }}>Simuler la fin de l'essai</Button>}
         </div>
         <div className="card stack">
           <h2 style={{ margin: 0 }}>Tester l'envoi réel</h2>

@@ -2,7 +2,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export type Role = 'admin' | 'collaborateur';
-export type PlanKey = 'essai' | 'demarrage' | 'equipe' | 'structure';
+export type PlanKey = 'essai' | 'demarrage' | 'equipe' | 'structure' | 'illimite'; // « essai » : ancienne offre, plus attribuée
 export type Cycle = 'mensuel' | 'annuel';
 
 export interface UserRow {
@@ -14,7 +14,7 @@ export interface LoginAttemptRow { email: string; failures: number; locked_until
 export interface ResetTokenRow { token: string; user_id: number; expires_at: number; used: number }
 export interface OrgRow {
   id: number; name: string; logo: string | null; plan: PlanKey; billing_cycle: Cycle;
-  sub_status: 'trial' | 'active' | 'ended'; trial_ends_at: number; created_at: string;
+  sub_status: 'trial' | 'free' | 'active' | 'ended'; trial_ends_at: number; created_at: string; // free = offre Démarrage gratuite
   period_end: number | null; cancel_at_period_end: number; renewal_notice_for: number | null;
   stripe_customer_id: string | null; stripe_subscription_id: string | null; stripe_status: string | null;
 }
