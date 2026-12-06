@@ -461,8 +461,14 @@ dialog.nouveau-ticket { width: min(560px, 96vw); }
 }
 
 /* Description du cap affiché, au-dessus du tableau. */
-.cap-description { margin: 0 0 14px; padding: 10px 14px; background: var(--accent-soft); border-radius: var(--rayon-champ); font-size: .875rem; line-height: 1.5; white-space: pre-line; max-width: 900px; }
-.cap-description b { color: var(--accent); }
+.cap-description { display: flex; align-items: baseline; gap: 10px; width: 100%; max-width: 900px; margin: 0 0 12px; padding: 8px 14px; border: 0; border-radius: var(--rayon-champ); background: var(--accent-soft); color: var(--text); font-size: .875rem; font-weight: 400; line-height: 1.5; text-align: left; }
+.cap-description:hover { background: var(--lavande-2); }
+.cap-description:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.cap-description b { color: var(--accent); flex: none; }
+/* Repliée : une seule ligne, coupée par « … ». Dépliée : le texte complet, retours à la ligne compris. */
+.cap-description-texte { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cap-description.ouverte .cap-description-texte { white-space: pre-line; overflow: visible; }
+.cap-description-bascule { flex: none; color: var(--accent); font-weight: 600; font-size: .8125rem; white-space: nowrap; }
 
 /* Commentaires d'un ticket (aperçu). */
 .commentaires { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 14px; }

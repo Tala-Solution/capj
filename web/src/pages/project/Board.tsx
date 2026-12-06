@@ -50,6 +50,13 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId, onEdit
     return () => document.removeEventListener('keydown', onKey);
   }, [can.write]);
   const toggleBacklog = () => setBacklogOpen((o) => { try { localStorage.setItem(backlogKey, o ? '0' : '1'); } catch { /* stockage indisponible */ } return !o; });
+  // Description du cap : une seule ligne par défaut (place rendue aux tickets), dépliable d'un clic.
+  // Le choix est mémorisé dans ce navigateur, pour tous les projets.
+  const descKey = 'capj.description-cap.ouverte';
+  const [descOpen, setDescOpen] = useState(() => { try { return localStorage.getItem(descKey) === '1'; } catch { return false; } });
+  const toggleDesc = () => setDescOpen((o) => { try { localStorage.setItem(descKey, o ? '0' : '1'); } catch { /* stockage indisponible */ } return !o; });
+  // Version sur une ligne : les lignes (et leurs tirets de liste) deviennent « a · b · c ».
+  const descOneLine = (viewCap?.description ?? '').split('\n').map((l) => l.replace(/^\s*[-–•*]\s*/, '').trim()).filter(Boolean).join(' · ');
 
   // Filtres mémorisés par utilisateur et par projet (enregistrés après une courte pause de saisie).
   useEffect(() => {
@@ -302,7 +309,12 @@ export function BoardTab({ board, reload, can, params, openId, setOpenId, onEdit
         <NewTicketDialog board={board} defaultCapId={capWrite ? viewCapId : board.active_cap_id} reload={reload} onClose={() => setNewOpen(false)} />
       )}
       {viewCap?.description && (
-        <p className="cap-description"><b>{viewCap.name}</b> · {viewCap.description}</p>
+        <button type="button" className={`cap-description${descOpen ? ' ouverte' : ''}`} aria-expanded={descOpen} onClick={toggleDesc}
+          title={descOpen ? 'Réduire la description du cap' : 'Afficher toute la description du cap'}>
+          <b>{viewCap.name}</b>
+          <span className="cap-description-texte">{descOpen ? viewCap.description : descOneLine}</span>
+          <span className="cap-description-bascule" aria-hidden="true">{descOpen ? 'Réduire ▴' : 'Voir tout ▾'}</span>
+        </button>
       )}
       {viewCap?.closed_at && <p className="notice small">{viewCap.name} est clôturé depuis le {fmtDate(viewCap.closed_at)} : vous consultez son bilan. Les tickets non faits ont été reportés.</p>}
       {!viewCap && <p className="notice small">Aucun cap : ajoutez un cap (un nom et une date) dans la frise pour planifier des tickets.</p>}
