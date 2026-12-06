@@ -10,7 +10,7 @@ export interface User {
 export interface OrgSummary { id: number; name: string; logo: string | null; role: Role }
 export interface CurrentOrg {
   id: number; name: string; logo: string | null; role: Role; plan: string;
-  sub_status: 'trial' | 'free' | 'active' | 'ended'; trial_ends_at: number; read_only: boolean; // free = Démarrage gratuit
+  sub_status: 'trial' | 'free' | 'active' | 'ended'; trial_ends_at: number; read_only: boolean; // free = offre Gratuit
 }
 export interface MeResponse { user: User | null; orgs?: OrgSummary[]; org?: CurrentOrg | null; dev?: boolean }
 

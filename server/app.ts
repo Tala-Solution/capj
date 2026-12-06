@@ -338,7 +338,7 @@ export function createApp(opts: AppOptions = {}) {
     const name = String(ctx.body.name || '').trim();
     if (!name) fail(400, "Donnez un nom à votre organisation.");
     const id = await tx(async () => {
-      // Toute nouvelle organisation démarre sur l'offre Démarrage gratuite, sans limite de durée.
+      // Toute nouvelle organisation démarre sur l'offre Gratuit, sans limite de durée.
       const r = await run("INSERT INTO orgs (name, trial_ends_at, plan, sub_status) VALUES (?,?,'demarrage','free')", name.slice(0, 80), now());
       const orgId = Number(r.lastInsertRowid);
       await run("INSERT INTO members (org_id, user_id, role, last_access) VALUES (?,?,'admin',now())", orgId, u.id); // RG-01
@@ -617,7 +617,7 @@ export function createApp(opts: AppOptions = {}) {
     const end = subPeriodEnd(sub);
     if (['canceled', 'incomplete_expired', 'unpaid'].includes(sub.status)) {
       if (org.stripe_subscription_id && org.stripe_subscription_id !== sub.id) return; // ancien abonnement, déjà remplacé
-      // Fin d'un abonnement payant : retour à l'offre Démarrage gratuite (plus de lecture seule). Au-delà de ses
+      // Fin d'un abonnement payant : retour à l'offre Gratuit (plus de lecture seule). Au-delà de ses
       // limites, l'organisation garde tout mais ne peut plus ajouter de membre ni de projet actif.
       await run("UPDATE orgs SET plan = 'demarrage', sub_status = 'free', cancel_at_period_end = 0, stripe_status = ?, period_end = NULL, renewal_notice_for = NULL WHERE id = ?",
         sub.status, org.id);
@@ -703,7 +703,7 @@ export function createApp(opts: AppOptions = {}) {
     const { plan, cycle = 'mensuel', card } = ctx.body;
     if (stripe && c.org.stripe_status === 'past_due') fail(409, "Un paiement est en attente : mettez d'abord à jour votre moyen de paiement.");
     if (!D.isPlanKey(plan) || plan === 'essai') fail(400, 'Offre inconnue.');
-    if (!D.isPaidPlan(plan)) fail(400, "Démarrage est gratuit : pour y revenir, résiliez votre abonnement (votre offre payante reste active jusqu'à son échéance).", { code: 'FREE_PLAN' });
+    if (!D.isPaidPlan(plan)) fail(400, "L'offre Gratuit ne se souscrit pas : pour y revenir, résiliez votre abonnement (votre offre payante reste active jusqu'à son échéance).", { code: 'FREE_PLAN' });
     if (cycle !== 'mensuel' && cycle !== 'annuel') fail(400, 'Rythme de paiement inconnu.');
     const u = await orgUsage(c.org.id);
     const p = D.PLANS[plan];

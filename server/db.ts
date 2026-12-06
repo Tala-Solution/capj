@@ -83,8 +83,8 @@ const MIGRATIONS: [name: string, sql: string][] = [
   ['2026-12-04-raison-decisions-html', `
     UPDATE decisions SET reason = '<p>' || replace(replace(replace(replace(reason, '&', '&amp;'), '<', '&lt;'), '>', '&gt;'), E'\\n', '<br>') || '</p>'
       WHERE reason <> '';`],
-  // Grille du 6 décembre 2026 : plus d'essai, Démarrage devient gratuit. Les organisations à l'essai, et celles dont
-  // l'abonnement est terminé, passent sur Démarrage gratuit : plus de lecture seule ni de suppression programmée.
+  // Grille du 6 décembre 2026 : plus d'essai, l'offre Démarrage (clé « demarrage ») devient gratuite et s'affiche « Gratuit ». Les organisations à l'essai, et celles dont
+  // l'abonnement est terminé, passent sur l'offre Gratuit : plus de lecture seule ni de suppression programmée.
   ['2026-12-06-demarrage-gratuit', `
     ALTER TABLE orgs ALTER COLUMN plan SET DEFAULT 'demarrage';
     ALTER TABLE orgs ALTER COLUMN sub_status SET DEFAULT 'free';
