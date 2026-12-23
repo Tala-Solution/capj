@@ -3,17 +3,20 @@ import type { Cycle, PlanKey } from './types.ts';
 
 // ---------- Offres (section 10 du cahier des charges) ----------
 export interface Plan { label: string; members: number; projects: number; price: number }
-// Grille du 6 décembre 2026 : offre Gratuit (sans limite de durée, plus d'essai), offres payantes HT par mois.
+// Grille du 23 décembre 2026 : offre Gratuit (sans limite de durée), Équipe et Illimité (prix HT par mois).
 export const PLANS: Record<PlanKey, Plan> = {
-  essai:     { label: 'Gratuit',   members: 5,        projects: 3,        price: 0 },  // ancienne offre, convertie en Gratuit
-  demarrage: { label: 'Gratuit',   members: 5,        projects: 3,        price: 0 },
-  equipe:    { label: 'Équipe',    members: 15,       projects: 10,       price: 19 },
-  structure: { label: 'Structure', members: 30,       projects: Infinity, price: 29 },
-  illimite:  { label: 'Illimité',  members: Infinity, projects: Infinity, price: 59 },
+  essai:     { label: 'Gratuit',   members: 3,        projects: 2,        price: 0 },  // ancienne offre, convertie en Gratuit
+  demarrage: { label: 'Gratuit',   members: 3,        projects: 2,        price: 0 },
+  equipe:    { label: 'Équipe',    members: 15,       projects: Infinity, price: 29 },
+  structure: { label: 'Structure', members: 30,       projects: Infinity, price: 29 },  // retirée de la vente le 23 décembre 2026
+  illimite:  { label: 'Illimité',  members: Infinity, projects: Infinity, price: 79 },
 };
+// Offres qui ne se souscrivent plus ; gardées pour lire les anciens abonnements et factures.
+const RETIRED_PLANS: PlanKey[] = ['essai', 'structure'];
+export const isOfferedPlan = (k: PlanKey): boolean => !RETIRED_PLANS.includes(k);
 // Offres payantes (souscrites par carte) ; l'offre Gratuit n'a pas d'abonnement.
-// Offre mise en avant (vitrine et page Abonnement) : décision du 6 décembre 2026.
-export const RECOMMENDED_PLAN: PlanKey = 'structure';
+// Offre mise en avant (vitrine et page Abonnement) : décision du 23 décembre 2026.
+export const RECOMMENDED_PLAN: PlanKey = 'equipe';
 export const isPaidPlan = (k: PlanKey): boolean => PLANS[k].price > 0;
 export const TRIAL_DAYS = 14; // n'est plus utilisé pour les nouvelles organisations (offre Gratuit depuis le 6 décembre 2026)
 export const READONLY_RETENTION_DAYS = 90;

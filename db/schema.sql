@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS orgs (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
   logo TEXT,
-  plan TEXT NOT NULL DEFAULT 'demarrage',           -- essai | demarrage | equipe | structure
+  plan TEXT NOT NULL DEFAULT 'demarrage',           -- demarrage | equipe | illimite (anciennes : essai, structure)
   billing_cycle TEXT NOT NULL DEFAULT 'mensuel',
   sub_status TEXT NOT NULL DEFAULT 'free',      -- free (offre Gratuit) | active ; trial et ended : anciens statuts
   trial_ends_at BIGINT NOT NULL,

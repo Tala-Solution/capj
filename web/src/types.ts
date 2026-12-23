@@ -82,7 +82,7 @@ export interface OrgDetails {
 }
 export interface BillingPlan extends PlanInfo { key: string; annual: number; recommended?: boolean }
 export interface Billing {
-  plan: string; billing_cycle: 'mensuel' | 'annuel'; sub_status: string; trial_ends_at: number; read_only: boolean; purge_at: number | null;
+  plan: string; plan_label: string; billing_cycle: 'mensuel' | 'annuel'; sub_status: string; trial_ends_at: number; read_only: boolean; purge_at: number | null;
   period_end: number | null; cancel_at_period_end: boolean;
   plans: BillingPlan[]; usage: { members: number; pending: number; projects: number }; paiement: 'demo' | 'beta' | 'stripe';
   payment_issue: boolean; can_manage_payment: boolean;

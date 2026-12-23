@@ -690,9 +690,9 @@ export function createApp(opts: AppOptions = {}) {
   // Abonnement et facturation : réservés aux admins (consultation comprise).
   router.add('GET', '/api/org/billing', async (ctx) => {
     const c = requireAdmin(await requireOrg(ctx));
-    const plans = Object.entries(D.PLANS).filter(([k]) => k !== 'essai').map(([k]) => ({ key: k, ...planInfo(k as PlanKey), annual: D.planPrice(k as PlanKey, 'annuel'), recommended: k === D.RECOMMENDED_PLAN }));
+    const plans = Object.entries(D.PLANS).filter(([k]) => D.isOfferedPlan(k as PlanKey)).map(([k]) => ({ key: k, ...planInfo(k as PlanKey), annual: D.planPrice(k as PlanKey, 'annuel'), recommended: k === D.RECOMMENDED_PLAN }));
     return {
-      plan: c.org.plan, billing_cycle: c.org.billing_cycle, sub_status: c.org.sub_status, trial_ends_at: c.org.trial_ends_at, read_only: isReadOnly(c.org),
+      plan: c.org.plan, plan_label: D.PLANS[c.org.plan].label, billing_cycle: c.org.billing_cycle, sub_status: c.org.sub_status, trial_ends_at: c.org.trial_ends_at, read_only: isReadOnly(c.org),
       purge_at: isReadOnly(c.org) ? readOnlySince(c.org) + D.READONLY_RETENTION_DAYS * DAY : null,
       period_end: c.org.period_end, cancel_at_period_end: !!c.org.cancel_at_period_end,
       plans, usage: await orgUsage(c.org.id), paiement,
@@ -706,7 +706,7 @@ export function createApp(opts: AppOptions = {}) {
     if (beta) fail(503, "Le paiement en ligne arrive bientôt. En attendant, votre accès reste gratuit.", { code: 'BETA' });
     const { plan, cycle = 'mensuel', card } = ctx.body;
     if (stripe && c.org.stripe_status === 'past_due') fail(409, "Un paiement est en attente : mettez d'abord à jour votre moyen de paiement.");
-    if (!D.isPlanKey(plan) || plan === 'essai') fail(400, 'Offre inconnue.');
+    if (!D.isPlanKey(plan) || !D.isOfferedPlan(plan)) fail(400, 'Offre inconnue.');
     if (!D.isPaidPlan(plan)) fail(400, "L'offre Gratuit ne se souscrit pas : pour y revenir, résiliez votre abonnement (votre offre payante reste active jusqu'à son échéance).", { code: 'FREE_PLAN' });
     if (cycle !== 'mensuel' && cycle !== 'annuel') fail(400, 'Rythme de paiement inconnu.');
     const u = await orgUsage(c.org.id);

@@ -32,7 +32,7 @@ export function BillingPage() {
   if (error) return <ApiErrorPage error={error} />;
   if (!b) return <Layout active="abonnement"><Loading /></Layout>;
   const c = cycle ?? b.billing_cycle ?? 'mensuel';
-  const currentLabel = b.plans.find((p) => p.key === b.plan)?.label;
+  const currentLabel = b.plan_label;
   const stripeMode = b.paiement === 'stripe';
   // Stripe : nouvel abonnement → page de paiement Stripe ; abonnement en cours → changement d'offre immédiat, au prorata.
   async function choose(p: BillingPlan) {
@@ -55,13 +55,13 @@ export function BillingPage() {
     <Layout active="abonnement">
       <div className="stack">
         <div><Pastille>Votre offre</Pastille><h1>Abonnement</h1></div>
-        {b.paiement === 'beta' && <div className="notice"><b>Accès gratuit.</b> Le paiement en ligne arrive bientôt. En attendant, votre organisation profite gratuitement des limites de l'offre Équipe (15 membres, 10 projets actifs).</div>}
+        {b.paiement === 'beta' && <div className="notice"><b>Accès gratuit.</b> Le paiement en ligne arrive bientôt. En attendant, votre organisation profite gratuitement des limites de l'offre Équipe (15 membres, projets illimités).</div>}
         {b.payment_issue && <div className="banner-warn">Le dernier paiement n'est pas passé. Nous réessayons automatiquement ; mettez à jour votre moyen de paiement pour éviter l'interruption du service.{' '}
           <Button small onClick={openPortal} disabled={busy}>Mettre à jour</Button></div>}
         {b.paiement === 'beta' ? null : b.read_only ? (
           <div className="banner-warn">{b.sub_status === 'ended' ? 'Abonnement terminé' : 'Essai terminé'} : lecture seule. Données conservées jusqu'au {fmtTs(b.purge_at ?? Date.now())}.</div>
-        ) : b.sub_status === 'trial' ? <div className="notice">Essai gratuit jusqu'au {fmtTs(b.trial_ends_at)} (5 membres, 1 projet).</div>
-          : b.sub_status === 'free' ? <div className="notice">Offre actuelle : <b>Gratuit</b>, sans limite de durée (5 membres, 3 projets actifs). Passez à une offre payante pour aller au-delà.</div>
+        ) : b.sub_status === 'trial' ? <div className="notice">Essai gratuit jusqu'au {fmtTs(b.trial_ends_at)} (3 membres, 2 projets).</div>
+          : b.sub_status === 'free' ? <div className="notice">Offre actuelle : <b>Gratuit</b>, sans limite de durée (3 membres, 2 projets actifs). Passez à une offre payante pour aller au-delà.</div>
           : (
             <div className="notice stack" style={{ gap: 8 }}>
               <span>Offre active : <b>{currentLabel}</b> ({b.billing_cycle}).{' '}
@@ -116,12 +116,12 @@ export function BillingPage() {
             ) : (
               <>
                 <p className="muted" style={{ margin: 0 }}>Sans engagement : la résiliation prend effet à la fin de la période payée{b.period_end ? `, le ${fmtTs(b.period_end)}` : ''}.
-                  Vous gardez un accès complet jusque-là, puis l'organisation revient sur l'offre Gratuit (5 membres, 3 projets actifs), sans perdre de données.</p>
+                  Vous gardez un accès complet jusque-là, puis l'organisation revient sur l'offre Gratuit (3 membres, 2 projets actifs), sans perdre de données.</p>
                 <div><Button danger onClick={async () => {
                   const ok = await confirm({
                     title: "Résilier l'abonnement ?",
                     message: <>Votre offre {currentLabel} reste active jusqu'au <b>{b.period_end ? fmtTs(b.period_end) : 'terme de la période payée'}</b>, sans frais
-                      ni remboursement de la période en cours. Ensuite, l'organisation revient sur l'offre Gratuit : toutes les données sont conservées, mais au-delà de 5 membres et 3 projets actifs, vous ne pourrez plus en ajouter.
+                      ni remboursement de la période en cours. Ensuite, l'organisation revient sur l'offre Gratuit : toutes les données sont conservées, mais au-delà de 3 membres et 2 projets actifs, vous ne pourrez plus en ajouter.
                       Vous pourrez annuler la résiliation jusqu'à cette date.</>,
                     confirmLabel: 'Résilier', cancelLabel: 'Garder mon abonnement', danger: true,
                   });

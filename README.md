@@ -53,7 +53,7 @@ Paiement de démonstration : carte `4242 4242 4242 4242` (acceptée), `4000 0000
 | Modèles (Vierge, Logiciel, Lancement, Événement, Marketing), duplication de structure, archivage | ✅ |
 | Temps réel (< 2 s) et indicateur de présence | ✅ (SSE) |
 | E-mails : invitation, ticket assigné, résumé quotidien, préférences par utilisateur | ✅ (SMTP Hostinger, sinon simulés) |
-| Abonnement : Gratuit, Équipe 19 €, Structure 29 €, Illimité 59 € ; annuel = 2 mois offerts, factures | ✅ (paiement simulé ou Stripe) |
+| Abonnement : Gratuit, Équipe 29 €, Illimité 79 € ; annuel = 2 mois offerts, factures | ✅ (paiement simulé ou Stripe) |
 | Connecteur MCP : gérer les tickets depuis Claude ou ChatGPT, connexion et révocation par utilisateur | ✅ |
 | Filtres mémorisés, annulation 5 s (déplacement, suppression), thèmes clair (par défaut) / sombre / auto | ✅ |
 | Retours utilisateurs (« Donner mon avis ») avec vue équipe produit | ✅ |

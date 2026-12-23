@@ -19,8 +19,8 @@ Le code ne dépend d'aucune bibliothèque Stripe : `server/stripe.ts` appelle l'
 ## Ce que fait CapJ tout seul
 
 - **Produits, prix et TVA.** Au premier paiement, CapJ crée dans Stripe :
-  - un produit par offre payante : `capj_equipe`, `capj_structure`, `capj_illimite` (l'offre Gratuit n'utilise pas Stripe) ;
-  - un prix mensuel et un prix annuel par offre : 19, 29 et 59 € HT par mois (grille du 6 décembre 2026), ou 10 mois pour un an ;
+  - un produit par offre payante : `capj_equipe`, `capj_illimite` (l'offre Gratuit n'utilise pas Stripe) ;
+  - un prix mensuel et un prix annuel par offre : 29 et 79 € HT par mois (grille du 23 décembre 2026), ou 10 mois pour un an ;
   - un taux de TVA à 20 % ajouté aux prix HT.
 
   Il retrouve ensuite ces éléments tout seul : il n'y a rien à créer à la main.
@@ -73,7 +73,7 @@ Le code ne dépend d'aucune bibliothèque Stripe : `server/stripe.ts` appelle l'
    Puis relancer le déploiement (Actions › Tests et déploiement › Run workflow, branche `production`) : le workflow
    écrit ces valeurs dans `~/capj/.env` sur le VPS et recrée le conteneur. Rien à taper sur le serveur.
    Phase de test sur le site en ligne : mêmes étapes avec `sk_test_…` et le webhook du bac à sable.
-4. Les organisations qui profitaient de l'accès gratuit (limites d'Équipe) passent alors sur l'offre Gratuit (5 membres, 3 projets actifs) : celles qui dépassent gardent tout mais ne peuvent plus ajouter de membre ni de projet. Prévenir les utilisateurs avant.
+4. Les organisations qui profitaient de l'accès gratuit (limites d'Équipe) passent alors sur l'offre Gratuit (3 membres, 2 projets actifs) : celles qui dépassent gardent tout mais ne peuvent plus ajouter de membre ni de projet. Prévenir les utilisateurs avant.
 
 ## À valider par l'expert-comptable
 

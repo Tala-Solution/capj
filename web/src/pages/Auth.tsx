@@ -48,7 +48,7 @@ export function Login({ params }: { params: URLSearchParams }) {
 export function Signup({ params }: { params: URLSearchParams }) {
   return (
     <AuthShell title="Créer un compte">
-      <p className="muted">Une date, un tableau, des décisions notées. Gratuit jusqu'à 5 membres et 3 projets, sans carte bancaire.</p>
+      <p className="muted">Une date, un tableau, des décisions notées. Gratuit jusqu'à 3 membres et 2 projets, sans carte bancaire.</p>
       <Form onSubmit={async (f) => {
         checkConfirm(f, 'password', 'password_confirm');
         await api('POST', '/api/auth/signup', { name: val(f, 'name'), email: val(f, 'email'), password: val(f, 'password') });

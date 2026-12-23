@@ -31,7 +31,7 @@ export function LogicielGestionProjet() {
         ['Travailler à plusieurs', 'Plusieurs versions du fichier', 'Un seul tableau, à jour en direct'],
       ]} />
       <h2>Combien cela coûte : un exemple</h2>
-      <p>Une équipe de 12 personnes prend l'offre Équipe : 19 € HT par mois pour tout le monde, soit moins de 1,60 € HT par personne. Le prix ne change pas quand un treizième membre arrive, car il est fixé par équipe. Jusqu'à 5 membres et 3 projets actifs, CapJ est gratuit, sans limite de durée. Tout est sur la page <Link href="/tarifs">Tarifs</Link>.</p>
+      <p>Une équipe de 12 personnes prend l'offre Équipe : 29 € HT par mois pour tout le monde, soit moins de 2,50 € HT par personne. Le prix ne change pas quand un treizième membre arrive, car il est fixé par équipe. Jusqu'à 3 membres et 2 projets actifs, CapJ est gratuit, sans limite de durée. Tout est sur la page <Link href="/tarifs">Tarifs</Link>.</p>
       <h2>Quand CapJ n'est pas le bon outil</h2>
       <ul>
         <li>Vous avez besoin d'un diagramme de Gantt avec des dépendances entre les tâches.</li>
@@ -51,7 +51,7 @@ export function LogicielGestionProjet() {
 export function TableauKanban() {
   return (
     <PageContenu path="/tableau-kanban-en-ligne" titre="Un tableau Kanban en ligne qui n'oublie pas la date"
-      intro="Des colonnes, des cartes que l'on glisse, et le nombre de jours qui restent. Le tableau CapJ est en français et gratuit jusqu'à 5 membres."
+      intro="Des colonnes, des cartes que l'on glisse, et le nombre de jours qui restent. Le tableau CapJ est en français et gratuit jusqu'à 3 membres."
       actions={<><Commencer /><Link href="/logiciel-gestion-projet" className="v-btn v-btn-contour">Découvrir le logiciel</Link></>}
       voirAussi={['/logiciel-gestion-projet', '/gestion-projet-claude', '/kpi-gestion-de-projet', '/retard-projet', '/tarifs']}>
       <h2>Qu'est-ce qu'un tableau Kanban ?</h2>
@@ -77,7 +77,7 @@ export function TableauKanban() {
       ]} />
       <p>Un Kanban classique s'arrête aux colonnes. C'est la dernière ligne qui manque : le tableau paraît sain, et pourtant la date ne tient pas. CapJ affiche donc le compte à rebours et la courbe d'avancement à côté du tableau. Si vous êtes dans ce cas, lisez <Link href="/retard-projet">que faire quand un projet prend du retard</Link>.</p>
       <Questions liste={[
-        ['Le tableau Kanban est-il vraiment gratuit ?', 'Oui, jusqu\'à 5 membres et 3 projets actifs, sans carte bancaire et sans limite de durée.'],
+        ['Le tableau Kanban est-il vraiment gratuit ?', 'Oui, jusqu\'à 3 membres et 2 projets actifs, sans carte bancaire et sans limite de durée.'],
         ['Quelle différence entre Kanban et Scrum ?', 'Scrum découpe le travail en périodes fixes, les sprints, avec des rôles et des réunions définis. Kanban fait avancer les tâches en continu. CapJ suit la logique Kanban et y ajoute des étapes datées, les caps.'],
         ['Combien de colonnes faut-il ?', 'Quatre suffisent à la plupart des équipes. Ajoutez une colonne seulement si une étape attend vraiment quelqu\'un d\'autre, par exemple une validation du client.'],
         ['Peut-on importer une liste existante ?', 'Oui. Copiez les lignes de votre tableur ou de vos notes et collez-les dans la fenêtre de création : chaque ligne devient un ticket.'],
@@ -132,22 +132,22 @@ export function GestionProjetClaude() {
 export function Tarifs() {
   return (
     <PageContenu path="/tarifs" titre="Tarifs : un prix par équipe, pas par personne"
-      intro="Gratuit jusqu'à 5 membres, puis un forfait mensuel pour toute l'équipe. Sans engagement."
+      intro="Gratuit jusqu'à 3 membres, puis un forfait mensuel pour toute l'équipe. Sans engagement."
       actions={<><Commencer /><a href={CONTACT} className="v-btn v-btn-contour">Nous contacter</a></>}
       voirAussi={['/logiciel-gestion-projet', '/tableau-kanban-en-ligne', '/gestion-projet-claude', '/a-propos']}>
-      <h2>Comparer les quatre offres</h2>
+      <h2>Comparer les trois offres</h2>
       <Tableau legende="Offres CapJ, prix hors taxes par organisation" entetes={['Offre', 'Par mois', 'Par an', 'Membres', 'Projets']} lignes={OFFRES.map((o) => [
         o.nom, `${o.prix} €`, o.annuel ? `${o.annuel} €` : 'Gratuit', o.membres, o.projets,
       ])} />
       <h2>Quelle offre pour votre équipe ?</h2>
       <ul>
-        <li><b>4 personnes, un ou deux projets :</b> Gratuit, 0 €.</li>
-        <li><b>12 personnes, 6 projets :</b> Équipe, 19 € HT par mois, soit moins de 1,60 € HT par personne.</li>
-        <li><b>25 personnes, une quinzaine de projets :</b> Structure, 29 € HT par mois, soit 1,16 € HT par personne.</li>
-        <li><b>Plus de 30 personnes :</b> Illimité, 59 € HT par mois, quel que soit l'effectif.</li>
+        <li><b>3 personnes, un ou deux projets :</b> Gratuit, 0 €.</li>
+        <li><b>12 personnes, 6 projets :</b> Équipe, 29 € HT par mois, soit moins de 2,50 € HT par personne.</li>
+        <li><b>25 personnes, une quinzaine de projets :</b> Illimité, 79 € HT par mois, soit 3,16 € HT par personne.</li>
+        <li><b>40 personnes ou plus :</b> Illimité, toujours 79 € HT par mois, quel que soit l'effectif.</li>
       </ul>
       <h2>Prix par équipe ou prix par personne ?</h2>
-      <p>Beaucoup d'outils facturent chaque utilisateur : la facture grandit à chaque arrivée. Avec CapJ, <b>l'offre Équipe coûte 19&nbsp;€ HT par mois</b>, que vous soyez 6 ou 15.</p>
+      <p>Beaucoup d'outils facturent chaque utilisateur : la facture grandit à chaque arrivée. Avec CapJ, <b>l'offre Équipe coûte 29&nbsp;€ HT par mois</b>, que vous soyez 4 ou 15.</p>
       <Tableau compact legende="Prix par mois pour toute l'équipe, hors taxes" entetes={['Équipe', 'CapJ', `À ${PRIX_PAR_UTILISATEUR} € par personne`, 'Économie']} lignes={EFFECTIFS.map((e) => {
         const prix = OFFRES.find((o) => o.nom === e.offre)!.prix, parPersonne = e.personnes * PRIX_PAR_UTILISATEUR;
         return [`${e.personnes} personnes`, <b>{prix} € ({e.offre})</b>, `${parPersonne} €`, `${parPersonne - prix} €`];
@@ -158,7 +158,7 @@ export function Tarifs() {
       <Questions liste={[
         ['Y a-t-il un engagement ?', 'Non en paiement mensuel : vous résiliez en un clic, sans frais, et l\'abonnement reste actif jusqu\'à la fin du mois payé.'],
         ['Comment fonctionne le paiement annuel ?', 'Vous payez 10 mois pour 12, d\'avance. L\'année en cours n\'est pas remboursable. L\'abonnement se renouvelle automatiquement, et nous vous prévenons par e-mail 45 jours avant.'],
-        ['Que se passe-t-il si nous résilions ?', 'Votre organisation revient sur l\'offre Gratuit et rien n\'est supprimé. Au-delà de 5 membres et 3 projets actifs, vous ne pouvez simplement plus en ajouter.'],
+        ['Que se passe-t-il si nous résilions ?', 'Votre organisation revient sur l\'offre Gratuit et rien n\'est supprimé. Au-delà de 3 membres et 2 projets actifs, vous ne pouvez simplement plus en ajouter.'],
         ['Les prix sont-ils hors taxes ?', <>Oui, la TVA applicable s'y ajoute. Les conditions complètes sont dans les <Link href="/cgu">CGU</Link>.</>],
       ]} />
     </PageContenu>
@@ -175,7 +175,7 @@ export function APropos() {
       <h2>Ce que fait CapJ</h2>
       <p>CapJ réunit un <Link href="/tableau-kanban-en-ligne">tableau de tickets</Link>, un compte à rebours, une courbe d'avancement et un journal des décisions. Il se connecte aussi à <Link href="/gestion-projet-claude">Claude</Link>. Il ne remplace ni un logiciel de facturation, ni un suivi des temps, ni un diagramme de Gantt.</p>
       <h2>Un prix public</h2>
-      <p>Les <Link href="/tarifs">tarifs</Link> sont affichés avant l'inscription : gratuit jusqu'à 5 membres, puis un forfait par équipe, sans engagement en paiement mensuel.</p>
+      <p>Les <Link href="/tarifs">tarifs</Link> sont affichés avant l'inscription : gratuit jusqu'à 3 membres, puis un forfait par équipe, sans engagement en paiement mensuel.</p>
       <h2>Qui édite CapJ</h2>
       <p>CapJ est édité par <a href="https://tala-solution.com" rel="noopener">TALA</a>, société française installée à Cournonterral, près de Montpellier. Ses coordonnées complètes sont dans les <Link href="/mentions-legales">mentions légales</Link>.</p>
       <h2>Nous joindre</h2>
