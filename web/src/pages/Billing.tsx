@@ -32,7 +32,7 @@ export function BillingPage() {
   if (error) return <ApiErrorPage error={error} />;
   if (!b) return <Layout active="abonnement"><Loading /></Layout>;
   const c = cycle ?? b.billing_cycle ?? 'mensuel';
-  const currentLabel = b.plans.find((p) => p.key === b.plan)?.label;
+  const currentLabel = b.plan_label;
   const stripeMode = b.paiement === 'stripe';
   // Stripe : nouvel abonnement → page de paiement Stripe ; abonnement en cours → changement d'offre immédiat, au prorata.
   async function choose(p: BillingPlan) {
@@ -55,7 +55,7 @@ export function BillingPage() {
     <Layout active="abonnement">
       <div className="stack">
         <div><Pastille>Votre offre</Pastille><h1>Abonnement</h1></div>
-        {b.paiement === 'beta' && <div className="notice"><b>Accès gratuit.</b> Le paiement en ligne arrive bientôt. En attendant, votre organisation profite gratuitement des limites de l'offre Équipe (15 membres, 10 projets actifs).</div>}
+        {b.paiement === 'beta' && <div className="notice"><b>Accès gratuit.</b> Le paiement en ligne arrive bientôt. En attendant, votre organisation profite gratuitement des limites de l'offre Équipe (15 membres, projets illimités).</div>}
         {b.payment_issue && <div className="banner-warn">Le dernier paiement n'est pas passé. Nous réessayons automatiquement ; mettez à jour votre moyen de paiement pour éviter l'interruption du service.{' '}
           <Button small onClick={openPortal} disabled={busy}>Mettre à jour</Button></div>}
         {b.paiement === 'beta' ? null : b.read_only ? (

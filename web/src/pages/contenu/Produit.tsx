@@ -31,7 +31,7 @@ export function LogicielGestionProjet() {
         ['Travailler à plusieurs', 'Plusieurs versions du fichier', 'Un seul tableau, à jour en direct'],
       ]} />
       <h2>Combien cela coûte : un exemple</h2>
-      <p>Une équipe de 12 personnes prend l'offre Équipe : 19 € HT par mois pour tout le monde, soit moins de 1,60 € HT par personne. Le prix ne change pas quand un treizième membre arrive, car il est fixé par équipe. Jusqu'à 5 membres et 3 projets actifs, CapJ est gratuit, sans limite de durée. Tout est sur la page <Link href="/tarifs">Tarifs</Link>.</p>
+      <p>Une équipe de 12 personnes prend l'offre Équipe : 29 € HT par mois pour tout le monde, soit moins de 2,50 € HT par personne. Le prix ne change pas quand un treizième membre arrive, car il est fixé par équipe. Jusqu'à 5 membres et 3 projets actifs, CapJ est gratuit, sans limite de durée. Tout est sur la page <Link href="/tarifs">Tarifs</Link>.</p>
       <h2>Quand CapJ n'est pas le bon outil</h2>
       <ul>
         <li>Vous avez besoin d'un diagramme de Gantt avec des dépendances entre les tâches.</li>
@@ -135,19 +135,19 @@ export function Tarifs() {
       intro="Gratuit jusqu'à 5 membres, puis un forfait mensuel pour toute l'équipe. Sans engagement."
       actions={<><Commencer /><a href={CONTACT} className="v-btn v-btn-contour">Nous contacter</a></>}
       voirAussi={['/logiciel-gestion-projet', '/tableau-kanban-en-ligne', '/gestion-projet-claude', '/a-propos']}>
-      <h2>Comparer les quatre offres</h2>
+      <h2>Comparer les trois offres</h2>
       <Tableau legende="Offres CapJ, prix hors taxes par organisation" entetes={['Offre', 'Par mois', 'Par an', 'Membres', 'Projets']} lignes={OFFRES.map((o) => [
         o.nom, `${o.prix} €`, o.annuel ? `${o.annuel} €` : 'Gratuit', o.membres, o.projets,
       ])} />
       <h2>Quelle offre pour votre équipe ?</h2>
       <ul>
         <li><b>4 personnes, un ou deux projets :</b> Gratuit, 0 €.</li>
-        <li><b>12 personnes, 6 projets :</b> Équipe, 19 € HT par mois, soit moins de 1,60 € HT par personne.</li>
-        <li><b>25 personnes, une quinzaine de projets :</b> Structure, 29 € HT par mois, soit 1,16 € HT par personne.</li>
-        <li><b>Plus de 30 personnes :</b> Illimité, 59 € HT par mois, quel que soit l'effectif.</li>
+        <li><b>12 personnes, 6 projets :</b> Équipe, 29 € HT par mois, soit moins de 2,50 € HT par personne.</li>
+        <li><b>25 personnes, une quinzaine de projets :</b> Illimité, 79 € HT par mois, soit 3,16 € HT par personne.</li>
+        <li><b>40 personnes ou plus :</b> Illimité, toujours 79 € HT par mois, quel que soit l'effectif.</li>
       </ul>
       <h2>Prix par équipe ou prix par personne ?</h2>
-      <p>Beaucoup d'outils facturent chaque utilisateur : la facture grandit à chaque arrivée. Avec CapJ, <b>l'offre Équipe coûte 19&nbsp;€ HT par mois</b>, que vous soyez 6 ou 15.</p>
+      <p>Beaucoup d'outils facturent chaque utilisateur : la facture grandit à chaque arrivée. Avec CapJ, <b>l'offre Équipe coûte 29&nbsp;€ HT par mois</b>, que vous soyez 6 ou 15.</p>
       <Tableau compact legende="Prix par mois pour toute l'équipe, hors taxes" entetes={['Équipe', 'CapJ', `À ${PRIX_PAR_UTILISATEUR} € par personne`, 'Économie']} lignes={EFFECTIFS.map((e) => {
         const prix = OFFRES.find((o) => o.nom === e.offre)!.prix, parPersonne = e.personnes * PRIX_PAR_UTILISATEUR;
         return [`${e.personnes} personnes`, <b>{prix} € ({e.offre})</b>, `${parPersonne} €`, `${parPersonne - prix} €`];
