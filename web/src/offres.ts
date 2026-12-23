@@ -8,15 +8,9 @@ export const OFFRES: Offre[] = [
   { nom: 'Illimité', prix: 59, annuel: 590, membres: 'Membres illimités', projets: 'Projets illimités' },
 ];
 
-// Comparatif de la page Tarifs : prix publics relevés sur les pages officielles, en dollars, par utilisateur et par mois
-// avec paiement annuel (le tarif le plus bas de chacun). À revérifier régulièrement : changer alors aussi RELEVE_LE.
-export const RELEVE_LE = '23 décembre 2026';
-export const PAR_UTILISATEUR = [
-  { nom: 'Trello Standard', prix: 5, source: 'https://trello.com/pricing' },
-  { nom: 'monday Basique', prix: 9, source: 'https://monday.com/lang/fr/work-management/pricing' },
-];
-// Effectif maximal d'Équipe et de Structure, puis un effectif au-delà (monday passe sur devis après 40 personnes
-// et vend ses places par groupes de 5 : garder des multiples de 5).
+// Comparatif de la page Tarifs : prix par utilisateur et par mois pris comme exemple (HT), sans viser un outil précis.
+export const PRIX_PAR_UTILISATEUR = 5;
+// Effectif maximal d'Équipe et de Structure, puis un effectif au-delà.
 export const EFFECTIFS: { personnes: number; offre: string }[] = [
   { personnes: 15, offre: 'Équipe' }, { personnes: 30, offre: 'Structure' }, { personnes: 40, offre: 'Illimité' },
 ];

@@ -877,7 +877,7 @@ button.lien.lien-danger { color: var(--danger); }
 .guide .g-note { font-size: .875rem; line-height: 1.6; }
 .g-fin { padding-bottom: 72px; }
 /* Tableaux de trois colonnes et plus : on les fait défiler plutôt que de serrer le texte. */
-@media (max-width: 640px) { .g-tableau:not(.g-compact) table:has(th:nth-child(3)) { min-width: 580px; } .g-compact table { font-size: .875rem; } .g-compact :is(th, td) { padding: 10px 8px; } }
+@media (max-width: 640px) { .g-tableau:not(.g-compact) table:has(th:nth-child(3)) { min-width: 580px; } .g-compact table { font-size: .875rem; } .g-compact :is(th, td) { padding: 10px 6px; } }
 @media (max-width: 760px) { .g-outil { grid-template-columns: 1fr; padding: 20px; } }
 @media (max-width: 400px) { .g-champs { grid-template-columns: 1fr; } }
 
