@@ -10,6 +10,7 @@ import { Arrow } from '../ui';
 import { CONTACT, useTitre } from './contenu/Cadre';
 import { SectionClaude } from './LandingClaude';
 import { LegalFooter } from './Legal';
+import { MenuPublic } from './Menu';
 
 const FAQ = [
   ['Pour quels projets ?', 'Tout projet qui a une date : un logiciel ou un site, le lancement d\'un produit, un événement, une campagne, un déménagement. Chaque projet a ses propres colonnes, domaines et types de tickets.'],
@@ -42,15 +43,7 @@ export function Landing() {
   return (
     <div className="vitrine">
       <a className="skip" href="#contenu">Aller au contenu</a>
-      <header className="v-barre"><div className="v-entete v-large">
-        <Link href="/" className="v-marque"><img src="/logo.svg" alt="" />CapJ</Link>
-        <nav aria-label="Navigation principale" className="v-nav">
-          <a href="#claude">Avec Claude</a><a href="#semaine">Comment ça marche</a><a href="#tarifs">Tarifs</a><a href="#questions">Questions</a>
-        </nav>
-        <span className="spacer" />
-        <Link href="/connexion" className="v-lien">Se connecter</Link>
-        <Link href="/inscription" className="v-btn v-btn-violet v-btn-petit">Essayer<span className="v-cache-mobile">{' '}gratuitement</span><Arrow /></Link>
-      </div></header>
+      <MenuPublic />
 
       {/* Héros : un titre, une ligne, et la vraie capture du tableau, annotée */}
       <section id="contenu" className="v-heros">

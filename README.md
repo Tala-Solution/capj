@@ -100,7 +100,7 @@ Avec Claude Code : `claude mcp add --transport http capj https://capj.fr/mcp`.
 Les pages publiques (accueil, produit, tarifs, guides et outils gratuits, pages légales) sont écrites en HTML complet à la compilation, pour être lues sans JavaScript. Le reste de l'application est marqué `noindex`, et une adresse inconnue renvoie un statut 404.
 
 - **Liste des pages, titres, descriptions, dates** : `web/src/seo.ts`. C'est la source du plan du site (`/sitemap.xml`), de `/llms.txt`, des données structurées et du pied de page.
-- **Ajouter une page** : écrire son composant dans `web/src/pages/contenu/`, l'ajouter à `CONTENU` dans `web/src/App.tsx` et à `PAGES` dans `seo.ts`.
+- **Ajouter une page** : écrire son composant dans `web/src/pages/contenu/`, l'ajouter à `CONTENU` dans `web/src/App.tsx` et à `PAGES` dans `seo.ts`. Pour qu'elle figure dans la barre de menus, l'ajouter aussi à `MENUS` dans `web/src/pages/Menu.tsx`.
 - **Modifier un texte** : changer aussi la date `maj` de la page dans `seo.ts`.
 - **Nouvel écran de l'application** : l'ajouter à `ECRANS` dans `server/http.ts`, sinon son adresse répond 404.
 - **Modèles Excel** (`web/public/modeles`) : générés par `scripts/modeles-excel.py`.

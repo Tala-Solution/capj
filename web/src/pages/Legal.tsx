@@ -4,6 +4,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { Link } from '../router';
 import { pagePublique, pagesDuGroupe } from '../seo';
+import { MenuPublic } from './Menu';
 
 const MISE_A_JOUR = '3 décembre 2026';
 const CONTACT = 'contact@tala-solution.com';
@@ -14,11 +15,7 @@ function LegalPage({ path, surtitre, titre, children }: { path: string; surtitre
   return (
     <div className="vitrine">
       <a className="skip" href="#contenu">Aller au contenu</a>
-      <header className="v-barre"><div className="v-entete v-large">
-        <Link href="/" className="v-marque"><img src="/logo.svg" alt="" />CapJ</Link>
-        <span className="spacer" />
-        <Link href="/connexion" className="v-lien">Se connecter</Link>
-      </div></header>
+      <MenuPublic />
       <main id="contenu" className="v-etroit legal">
         <span className="v-surtitre">{surtitre}</span>
         <h1>{titre}</h1>

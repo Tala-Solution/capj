@@ -5,6 +5,7 @@ import { Link } from '../../router';
 import { pagePublique } from '../../seo';
 import { Arrow, useToast } from '../../ui';
 import { LegalFooter } from '../Legal';
+import { MenuPublic } from '../Menu';
 
 export const CONTACT = 'mailto:contact@tala-solution.com?subject=CapJ%20-%20D%C3%A9marrage%20accompagn%C3%A9';
 
@@ -23,15 +24,7 @@ export function PageContenu({ path, titre, intro, actions, voirAussi, children }
   return (
     <div className="vitrine">
       <a className="skip" href="#contenu">Aller au contenu</a>
-      <header className="v-barre"><div className="v-entete v-large">
-        <Link href="/" className="v-marque"><img src="/logo.svg" alt="" width="30" height="30" />CapJ</Link>
-        <nav aria-label="Navigation principale" className="v-nav">
-          <Link href="/logiciel-gestion-projet-pme">Le logiciel</Link><Link href="/gestion-projet-claude">Avec Claude</Link><Link href="/tarifs">Tarifs</Link>
-        </nav>
-        <span className="spacer" />
-        <Link href="/connexion" className="v-lien">Se connecter</Link>
-        <Link href="/inscription" className="v-btn v-btn-violet v-btn-petit">Essayer<span className="v-cache-mobile">{' '}gratuitement</span><Arrow /></Link>
-      </div></header>
+      <MenuPublic />
       <main id="contenu" className="v-etroit guide">
         <nav aria-label="Fil d'Ariane" className="g-ariane"><Link href="/">Accueil</Link><span aria-hidden="true">›</span><span aria-current="page">{page.nom}</span></nav>
         <h1>{titre}</h1>
