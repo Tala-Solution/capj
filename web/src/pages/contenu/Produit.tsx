@@ -1,6 +1,6 @@
 // Pages publiques « produit » : le logiciel, le Kanban, la connexion à Claude, les tarifs, à propos.
 // Rien d'annoncé ici qui n'existe pas dans l'application. Titres et descriptions : seo.ts.
-import { OFFRES } from '../../offres';
+import { EFFECTIFS, OFFRES, PRIX_PAR_UTILISATEUR } from '../../offres';
 import { Link } from '../../router';
 import { Arrow } from '../../ui';
 import { ACopier, Commencer, CONTACT, PageContenu, Questions, Tableau } from './Cadre';
@@ -146,6 +146,13 @@ export function Tarifs() {
         <li><b>25 personnes, une quinzaine de projets :</b> Structure, 29 € HT par mois, soit 1,16 € HT par personne.</li>
         <li><b>Plus de 30 personnes :</b> Illimité, 59 € HT par mois, quel que soit l'effectif.</li>
       </ul>
+      <h2>Prix par équipe ou prix par personne ?</h2>
+      <p>Beaucoup d'outils facturent chaque utilisateur : la facture grandit à chaque arrivée. Avec CapJ, <b>l'offre Équipe coûte 19&nbsp;€ HT par mois</b>, que vous soyez 6 ou 15.</p>
+      <Tableau compact legende="Prix par mois pour toute l'équipe, hors taxes" entetes={['Équipe', 'CapJ', `À ${PRIX_PAR_UTILISATEUR} € par personne`, 'Économie']} lignes={EFFECTIFS.map((e) => {
+        const prix = OFFRES.find((o) => o.nom === e.offre)!.prix, parPersonne = e.personnes * PRIX_PAR_UTILISATEUR;
+        return [`${e.personnes} personnes`, <b>{prix} € ({e.offre})</b>, `${parPersonne} €`, `${parPersonne - prix} €`];
+      })} />
+      <p className="g-note">Exemple de calcul avec un outil facturé {PRIX_PAR_UTILISATEUR} € HT par utilisateur et par mois. Pour comparer avec le vôtre, multipliez son prix par votre nombre d'utilisateurs.</p>
       <h2>Ce qui est compris</h2>
       <p>Toutes les offres donnent accès au tableau, au compte à rebours, à la courbe d'avancement, au journal des décisions, aux pièces jointes et au <Link href="/gestion-projet-claude">connecteur pour Claude</Link> et ChatGPT. Seuls le nombre de membres et le nombre de projets actifs changent.</p>
       <Questions liste={[

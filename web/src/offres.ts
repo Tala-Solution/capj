@@ -7,3 +7,10 @@ export const OFFRES: Offre[] = [
   { nom: 'Structure', prix: 29, annuel: 290, membres: 'Jusqu\'à 30 membres', projets: 'Projets illimités', vedette: true },
   { nom: 'Illimité', prix: 59, annuel: 590, membres: 'Membres illimités', projets: 'Projets illimités' },
 ];
+
+// Comparatif de la page Tarifs : prix par utilisateur et par mois pris comme exemple (HT), sans viser un outil précis.
+export const PRIX_PAR_UTILISATEUR = 5;
+// Effectif maximal d'Équipe et de Structure, puis un effectif au-delà.
+export const EFFECTIFS: { personnes: number; offre: string }[] = [
+  { personnes: 15, offre: 'Équipe' }, { personnes: 30, offre: 'Structure' }, { personnes: 40, offre: 'Illimité' },
+];
