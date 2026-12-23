@@ -105,18 +105,42 @@ export function sendJson(res: ServerResponse, status: number, data: unknown, hea
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml',
-  '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2', '.map': 'application/json', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8', '.webmanifest': 'application/manifest+json',
+  '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.json': 'application/json', '.woff2': 'font/woff2', '.map': 'application/json', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.webmanifest': 'application/manifest+json',
 };
 
-export function serveStatic(root: string, _req: IncomingMessage, res: ServerResponse, pathname: string): void {
+// Écrans de l'application (voir web/src/App.tsx) : servis par la même page vide, que l'interface remplit.
+const ECRANS = /^\/(connexion|inscription|mot-de-passe-oublie|reinitialiser|invitation|autoriser|bienvenue|equipe|abonnement|profil|corbeille|dev\/mails|projets\/\d+(\/\w+)?)$/;
+
+// Page à servir pour une adresse sans extension : page publique préparée à la compilation (scripts/prerender.ts)
+// ou page vide de l'application. Seules les pages publiques sont proposées aux moteurs de recherche.
+function pageFor(root: string, req: IncomingMessage, pathname: string): { file: string; status: number; headers: Record<string, string> } {
+  const prete = path.join(root, 'pages', pathname === '/' ? 'index.html' : `${pathname.slice(1)}.html`);
+  // « / » : la vitrine pour un visiteur, la liste des projets pour une personne connectée.
+  const connecte = pathname === '/' && !!parseCookies(req.headers.cookie).sid;
+  const headers: Record<string, string> = pathname === '/' ? { Vary: 'Cookie' } : {};
+  if (!connecte && /^\/[a-z0-9-]*$/.test(pathname) && fs.existsSync(prete)) return { file: prete, status: 200, headers };
+  const connue = pathname === '/' || ECRANS.test(pathname);
+  return { file: path.join(root, 'index.html'), status: connue ? 200 : 404, headers: { ...headers, 'X-Robots-Tag': 'noindex' } };
+}
+
+export function serveStatic(root: string, req: IncomingMessage, res: ServerResponse, pathname: string): void {
+  // Une seule adresse par page : « /tarifs/ » renvoie vers « /tarifs » (jamais vers « //autre-site »).
+  if (/^\/[^/].*\/$/.test(pathname)) {
+    const search = new URL(req.url ?? '/', 'http://local').search;
+    res.writeHead(301, { Location: pathname.replace(/\/+$/, '') + search, ...SECURITY_HEADERS });
+    res.end();
+    return;
+  }
   let file = path.normalize(path.join(root, pathname));
   if (!file.startsWith(root)) { res.writeHead(403); res.end(); return; }
+  let status = 200;
+  let headers: Record<string, string> = {};
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-    // Fichier demandé (avec extension) absent : 404 ; sinon c'est une page de l'application.
+    // Fichier demandé (avec extension) absent : 404 ; sinon c'est une page.
     if (path.extname(pathname)) { res.writeHead(404, SECURITY_HEADERS); res.end(); return; }
-    file = path.join(root, 'index.html');
-  }
+    ({ file, status, headers } = pageFor(root, req, pathname));
+  } else if (path.extname(file) === '.html') headers = { 'X-Robots-Tag': 'noindex' }; // fichier brut : la page a sa propre adresse
   const ext = path.extname(file);
-  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300', ...SECURITY_HEADERS });
+  res.writeHead(status, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300', ...SECURITY_HEADERS, ...headers });
   fs.createReadStream(file).pipe(res);
 }

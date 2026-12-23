@@ -1,6 +1,7 @@
 # Rien de secret ni d'inutile dans l'image.
 node_modules
 dist
+dist-ssr
 .env
 .env.*
 .git

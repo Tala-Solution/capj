@@ -2,7 +2,10 @@
 // Lancement : npm test (utilise DATABASE_URL_TEST du fichier .env)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../server/app.ts';
 import * as D from '../server/domain.ts';
@@ -827,4 +830,33 @@ test('Connecteur Claude : gérer les tickets avec les droits de l\'utilisateur',
   }
   assert.equal((await tool(access, 'supprimer_ticket', { ticket_id: t2 })).supprime, t2);
   assert.match((await tool(access, 'lire_ticket', { ticket_id: t2 })).erreur, /supprimé/);
+});
+
+test('Pages publiques : HTML préparé, écrans de l\'application non indexés, adresses inconnues en 404', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capj-pages-'));
+  fs.mkdirSync(path.join(dir, 'pages'));
+  fs.writeFileSync(path.join(dir, 'index.html'), 'application');
+  fs.writeFileSync(path.join(dir, 'pages', 'index.html'), 'vitrine');
+  fs.writeFileSync(path.join(dir, 'pages', 'tarifs.html'), 'tarifs');
+  const site = createApp({ databaseUrl: process.env.DATABASE_URL_TEST, dev: true, quiet: true, mailer: null, publicDir: dir });
+  await new Promise<void>((r) => site.server.listen(0, r));
+  const get = async (p: string, cookie = '') => {
+    const r = await fetch(`http://localhost:${(site.server.address() as AddressInfo).port}${p}`, { redirect: 'manual', headers: { cookie } });
+    return { status: r.status, text: await r.text(), noindex: r.headers.get('x-robots-tag') === 'noindex', location: r.headers.get('location') };
+  };
+  try {
+    assert.deepEqual(await get('/'), { status: 200, text: 'vitrine', noindex: false, location: null });
+    assert.deepEqual(await get('/tarifs'), { status: 200, text: 'tarifs', noindex: false, location: null });
+    // Personne connectée : l'application, sans passer par la vitrine.
+    assert.deepEqual(await get('/', 'sid=abc'), { status: 200, text: 'application', noindex: true, location: null });
+    for (const p of ['/connexion', '/projets/4', '/projets/4/pilotage', '/invitation?token=x']) assert.deepEqual(await get(p), { status: 200, text: 'application', noindex: true, location: null }, p);
+    for (const p of ['/nimporte-quoi', '/pages/tarifs', '/pages']) assert.deepEqual(await get(p), { status: 404, text: 'application', noindex: true, location: null }, p);
+    assert.equal((await get('/pages/tarifs.html')).noindex, true);
+    const barre = await get('/tarifs/?a=1');
+    assert.deepEqual([barre.status, barre.location], [301, '/tarifs?a=1']);
+    assert.notEqual((await get('//exemple.fr/')).status, 301);
+  } finally {
+    await new Promise<void>((r) => { site.server.closeAllConnections(); site.server.close(() => r()); });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -1,5 +1,5 @@
 // Application : charge la session, applique le thème, choisit la page selon l'adresse.
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { api } from './api';
 import { Layout, NotFound } from './Layout';
 import { navigate, useLocation } from './router';
@@ -17,16 +17,36 @@ import { TrashPage } from './pages/Trash';
 import { DevMailsPage } from './pages/DevMails';
 import { Landing } from './pages/Landing';
 import { Cgu, Confidentialite, MentionsLegales } from './pages/Legal';
+import { APropos, GestionProjetClaude, LogicielGestionProjet, TableauKanban, Tarifs } from './pages/contenu/Produit';
+import { CalculJoursOuvres, JournalDecisions, KpiProjet, RetardProjet, Retroplanning } from './pages/contenu/Outils';
 
 const PUBLIC = ['/connexion', '/inscription', '/mot-de-passe-oublie', '/reinitialiser', '/invitation'];
-// Pages légales : accessibles à tous, connecté ou non, sans redirection.
-const LEGAL = ['/mentions-legales', '/cgu', '/confidentialite'];
+// Pages de contenu : les mêmes pour tous, connecté ou non, sans redirection ni attente de la session.
+// Chacune a son titre et sa description dans seo.ts.
+const CONTENU: Record<string, ComponentType> = {
+  '/logiciel-gestion-projet-pme': LogicielGestionProjet,
+  '/tableau-kanban-en-ligne': TableauKanban,
+  '/gestion-projet-claude': GestionProjetClaude,
+  '/tarifs': Tarifs,
+  '/calcul-jours-ouvres': CalculJoursOuvres,
+  '/retroplanning': Retroplanning,
+  '/journal-des-decisions': JournalDecisions,
+  '/retard-projet': RetardProjet,
+  '/kpi-gestion-de-projet': KpiProjet,
+  '/a-propos': APropos,
+  '/mentions-legales': MentionsLegales,
+  '/cgu': Cgu,
+  '/confidentialite': Confidentialite,
+};
+const VISITEUR: Omit<Session, 'refresh'> = { me: null, org: null, orgs: [], dev: false };
 const TABS: ProjectTab[] = ['tableau', 'pilotage', 'decisions', 'regles', 'reglages'];
 
-export function App() {
+// prepare : la page est déjà dans le HTML reçu (scripts/prerender.ts). On part d'un visiteur non connecté
+// pour la garder affichée pendant la lecture de la session.
+export function App({ prepare = false }: { prepare?: boolean }) {
   const loc = useLocation();
   const { toast } = useToast();
-  const [session, setSession] = useState<Omit<Session, 'refresh'> | null>(null);
+  const [session, setSession] = useState<Omit<Session, 'refresh'> | null>(prepare ? VISITEUR : null);
   const [loadedKey, setLoadedKey] = useState(-1); // page pour laquelle la session a été lue
   const [error, setError] = useState<string | null>(null);
 
@@ -51,7 +71,10 @@ export function App() {
     if (v) navigate(loc.pathname, true);
   }, [loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (error) return <main id="main"><div className="error">{error}</div></main>;
+  const Contenu = Object.hasOwn(CONTENU, loc.pathname) ? CONTENU[loc.pathname] : null;
+  if (Contenu) return <Contenu key={loc.pathname} />;
+  // L'accueil préparé reste lisible même si l'API ne répond pas (les moteurs de recherche n'y ont pas accès).
+  if (error && !(prepare && loc.pathname === '/' && !session?.me)) return <main id="main"><div className="error">{error}</div></main>;
   if (!session) return null;
 
   const path = loc.pathname;
@@ -59,8 +82,7 @@ export function App() {
   // Redirections : connexion requise, déjà connecté, organisation à créer.
   let redirect: string | null = null;
   // Visiteur non connecté : la page vitrine sur « / », la connexion ailleurs.
-  if (LEGAL.includes(path)) redirect = null;
-  else if (!me && path !== '/' && !PUBLIC.includes(path)) redirect = `/connexion?suite=${encodeURIComponent(path + location.search)}`;
+  if (!me && path !== '/' && !PUBLIC.includes(path)) redirect = `/connexion?suite=${encodeURIComponent(path + location.search)}`;
   else if (me && ['/connexion', '/inscription'].includes(path)) redirect = '/';
   else if (me && !org && !['/bienvenue', '/invitation', '/profil', '/autoriser'].includes(path) && !path.startsWith('/dev')) redirect = '/bienvenue';
   if (redirect) {
@@ -72,10 +94,7 @@ export function App() {
   const ctx: Session = { ...session, refresh: load };
   let page: ReactNode;
   let m: RegExpMatchArray | null;
-  if (path === '/mentions-legales') page = <MentionsLegales />;
-  else if (path === '/cgu') page = <Cgu />;
-  else if (path === '/confidentialite') page = <Confidentialite />;
-  else if (path === '/connexion') page = <Login params={loc.search} />;
+  if (path === '/connexion') page = <Login params={loc.search} />;
   else if (path === '/inscription') page = <Signup params={loc.search} />;
   else if (path === '/mot-de-passe-oublie') page = <Forgot />;
   else if (path === '/reinitialiser') page = <Reset token={loc.search.get('token') || ''} />;

@@ -3,13 +3,14 @@
 // avant l'ouverture des ventes. Accessibles à tous, connecté ou non.
 import { useEffect, type ReactNode } from 'react';
 import { Link } from '../router';
+import { pagePublique, pagesDuGroupe } from '../seo';
 
 const MISE_A_JOUR = '3 décembre 2026';
 const CONTACT = 'contact@tala-solution.com';
 const Mail = () => <a href={`mailto:${CONTACT}`}>{CONTACT}</a>;
 
-function LegalPage({ surtitre, titre, children }: { surtitre: string; titre: string; children: ReactNode }) {
-  useEffect(() => { document.title = `${titre} – CapJ`; window.scrollTo(0, 0); }, [titre]);
+function LegalPage({ path, surtitre, titre, children }: { path: string; surtitre: string; titre: string; children: ReactNode }) {
+  useEffect(() => { document.title = pagePublique(path)?.title ?? 'CapJ'; }, [path]);
   return (
     <div className="vitrine">
       <a className="skip" href="#contenu">Aller au contenu</a>
@@ -29,23 +30,32 @@ function LegalPage({ surtitre, titre, children }: { surtitre: string; titre: str
   );
 }
 
+// Pied de page de toutes les pages publiques : chaque page de contenu y est liée.
 export function LegalFooter() {
+  const Colonne = ({ titre, groupe }: { titre: string; groupe: 'produit' | 'outils' | 'legal' }) => (
+    <nav aria-label={titre}>
+      <b>{titre}</b>
+      {pagesDuGroupe(groupe).map((p) => <Link key={p.path} href={p.path}>{p.nom}</Link>)}
+    </nav>
+  );
   return (
     <footer className="v-pied v-large">
-      <span className="v-marque-texte">CapJ</span>
-      <span>Une solution <a href="https://tala-solution.com" rel="noopener">TALA</a></span>
-      <span className="spacer" />
-      <Link href="/mentions-legales">Mentions légales</Link>
-      <Link href="/cgu">CGU</Link>
-      <Link href="/confidentialite">Confidentialité</Link>
-      <a href={`mailto:${CONTACT}`}>Contact</a>
+      <div className="v-pied-marque">
+        <span className="v-marque-texte">CapJ</span>
+        <span>Une solution <a href="https://tala-solution.com" rel="noopener">TALA</a></span>
+        <Link href="/a-propos">À propos</Link>
+        <a href={`mailto:${CONTACT}`}>Contact</a>
+      </div>
+      <Colonne titre="Produit" groupe="produit" />
+      <Colonne titre="Outils gratuits" groupe="outils" />
+      <Colonne titre="Informations légales" groupe="legal" />
     </footer>
   );
 }
 
 export function MentionsLegales() {
   return (
-    <LegalPage surtitre="Informations légales" titre="Mentions légales">
+    <LegalPage path="/mentions-legales" surtitre="Informations légales" titre="Mentions légales">
       <h2>Éditeur</h2>
       <p>L'application CapJ est éditée par :</p>
       <ul>
@@ -78,7 +88,7 @@ export function MentionsLegales() {
 
 export function Cgu() {
   return (
-    <LegalPage surtitre="Conditions générales" titre="Conditions générales d'utilisation">
+    <LegalPage path="/cgu" surtitre="Conditions générales" titre="Conditions générales d'utilisation">
       <p>Les présentes conditions générales d'utilisation (« CGU ») encadrent l'accès et l'utilisation de CapJ, service en ligne de gestion de projet édité par la SAS TALA (voir les <Link href="/mentions-legales">mentions légales</Link>). Elles s'appliquent aussi à l'abonnement payant.</p>
 
       <h2>1. Acceptation</h2>
@@ -158,7 +168,7 @@ export function Cgu() {
 
 export function Confidentialite() {
   return (
-    <LegalPage surtitre="Données personnelles" titre="Politique de confidentialité">
+    <LegalPage path="/confidentialite" surtitre="Données personnelles" titre="Politique de confidentialité">
       <p>Cette page explique, simplement, quelles données personnelles CapJ traite et ce que nous en faisons, conformément au Règlement général sur la protection des données (RGPD).</p>
       <h2>Responsable du traitement</h2>
       <p>SAS TALA, représentée par Zahir Kali, président – 88 rue Erik Satie, 34660 Cournonterral – <Mail />.</p>

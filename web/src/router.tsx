@@ -3,7 +3,11 @@ import { useEffect, useState, type AnchorHTMLAttributes, type MouseEvent } from 
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((fn) => fn());
-window.addEventListener('popstate', notify);
+if (typeof window !== 'undefined') window.addEventListener('popstate', notify);
+
+// Adresse rendue lors de la préparation des pages publiques (scripts/prerender.ts), où il n'y a pas de navigateur.
+let cheminPrepare = '/';
+export const preparerChemin = (path: string): void => { cheminPrepare = path; };
 
 export function navigate(to: string, replace = false): void {
   if (replace) history.replaceState(null, '', to);
@@ -16,7 +20,9 @@ export interface Location { pathname: string; search: URLSearchParams; key: numb
 
 let key = 0;
 export function useLocation(): Location {
-  const read = (): Location => ({ pathname: location.pathname, search: new URLSearchParams(location.search), key: ++key });
+  const read = (): Location => (typeof window === 'undefined'
+    ? { pathname: cheminPrepare, search: new URLSearchParams(), key: 0 }
+    : { pathname: location.pathname, search: new URLSearchParams(location.search), key: ++key });
   const [loc, setLoc] = useState<Location>(read);
   useEffect(() => {
     const fn = () => setLoc(read());

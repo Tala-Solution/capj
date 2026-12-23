@@ -20,7 +20,7 @@ npm run dev              # développement : http://localhost:3000 (interface rec
 |---|---|
 | `npm run dev` | Recompile l'interface à chaque modification et relance le serveur si son code change |
 | `npm run dev:web` | Facultatif : serveur Vite sur http://localhost:5173 avec rechargement instantané (garder `npm start` lancé à côté) |
-| `npm run build` | Compile l'interface React dans `dist/` (à faire avant `npm start` en production) |
+| `npm run build` | Compile l'interface React dans `dist/` et prépare les pages publiques en HTML (à faire avant `npm start` en production) |
 | `npm start` | Lance le serveur seul (sert `dist/` et l'API) |
 | `npm run typecheck` | Vérifie les types TypeScript de l'interface puis du serveur, des scripts et des tests |
 
@@ -94,6 +94,17 @@ Avec Claude Code : `claude mcp add --transport http capj https://capj.fr/mcp`.
 - Chaque utilisateur voit et coupe ses connexions dans **Mon profil**. Jeton d'accès : 1 heure ; renouvellement : 60 jours sans utilisation. Réinitialiser son mot de passe coupe toutes les connexions.
 - Seules les applications Claude (claude.ai et Claude Code) peuvent se connecter : voir `HOSTED_CALLBACKS` dans `server/oauth.ts`.
 - `APP_URL` doit être l'adresse publique exacte : elle sert à la découverte OAuth. claude.ai exige une adresse HTTPS publique ; en local, tester avec Claude Code.
+
+## Référencement
+
+Les pages publiques (accueil, produit, tarifs, guides et outils gratuits, pages légales) sont écrites en HTML complet à la compilation, pour être lues sans JavaScript. Le reste de l'application est marqué `noindex`, et une adresse inconnue renvoie un statut 404.
+
+- **Liste des pages, titres, descriptions, dates** : `web/src/seo.ts`. C'est la source du plan du site (`/sitemap.xml`), de `/llms.txt`, des données structurées et du pied de page.
+- **Ajouter une page** : écrire son composant dans `web/src/pages/contenu/`, l'ajouter à `CONTENU` dans `web/src/App.tsx` et à `PAGES` dans `seo.ts`.
+- **Modifier un texte** : changer aussi la date `maj` de la page dans `seo.ts`.
+- **Nouvel écran de l'application** : l'ajouter à `ECRANS` dans `server/http.ts`, sinon son adresse répond 404.
+- **Modèles Excel** (`web/public/modeles`) : générés par `scripts/modeles-excel.py`.
+- `npm run dev` ne prépare pas ces pages : le navigateur les affiche quand même. Pour voir le HTML servi, lancer `npm run build` puis `npm start`.
 
 ## Structure
 

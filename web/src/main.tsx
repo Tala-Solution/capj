@@ -1,17 +1,9 @@
 // Point d'entrée de l'interface CapJ (React).
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-import { App } from './App';
-import { DialogProvider, ToastProvider } from './ui';
+import { createRoot, hydrateRoot } from 'react-dom/client';
+import { Racine } from './Racine';
 import './styles.css';
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ToastProvider>
-      <DialogProvider>
-        <a className="skip" href="#main">Aller au contenu</a>
-        <App />
-      </DialogProvider>
-    </ToastProvider>
-  </StrictMode>,
-);
+const root = document.getElementById('root')!;
+// Pages publiques : le HTML est déjà là (scripts/prerender.ts), React s'y raccorde. Application : page vide à remplir.
+if (root.firstElementChild) hydrateRoot(root, <Racine prepare />);
+else createRoot(root).render(<Racine prepare={false} />);

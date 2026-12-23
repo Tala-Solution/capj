@@ -4,19 +4,13 @@
 // Les captures (web/public/vitrine) viennent d'un projet de démonstration, sans aucune donnée réelle.
 // Message central : CapJ fait livrer à l'heure. Depuis le 6 décembre 2026 : plus d'essai, l'offre Gratuit n'a pas de limite de durée.
 // Depuis le 23 décembre 2026 : la connexion à Claude (MCP) est annoncée en tête et montrée en trois scènes animées (LandingClaude.tsx).
-import { useEffect } from 'react';
 import { Link } from '../router';
+import { OFFRES } from '../offres';
 import { Arrow } from '../ui';
+import { CONTACT, useTitre } from './contenu/Cadre';
 import { SectionClaude } from './LandingClaude';
 import { LegalFooter } from './Legal';
 
-// Prix validés le 6 décembre 2026 (HT, par mois, par organisation). Offre Gratuit : sans limite de durée.
-const OFFRES: { nom: string; prix: string; annuel: string | null; membres: string; projets: string; vedette?: boolean }[] = [
-  { nom: 'Gratuit', prix: '0 €', annuel: null, membres: 'Jusqu\'à 5 membres', projets: '3 projets actifs' },
-  { nom: 'Équipe', prix: '19 €', annuel: '190 €', membres: 'Jusqu\'à 15 membres', projets: '10 projets actifs' },
-  { nom: 'Structure', prix: '29 €', annuel: '290 €', membres: 'Jusqu\'à 30 membres', projets: 'Projets illimités', vedette: true },
-  { nom: 'Illimité', prix: '59 €', annuel: '590 €', membres: 'Membres illimités', projets: 'Projets illimités' },
-];
 const FAQ = [
   ['Pour quels projets ?', 'Tout projet qui a une date : un logiciel ou un site, le lancement d\'un produit, un événement, une campagne, un déménagement. Chaque projet a ses propres colonnes, domaines et types de tickets.'],
   ['CapJ remplace-t-il les gros outils de gestion de projet ?', 'Pas pour tout le monde. Si vous avez besoin de workflows sur mesure et de centaines d\'utilisateurs, ils restent faits pour vous. CapJ est fait pour les équipes de 2 à 30 personnes qui veulent livrer à l\'heure sans paramétrage.'],
@@ -29,7 +23,6 @@ const FAQ = [
   ['Que se passe-t-il si je résilie ?', 'À la fin de la période payée, votre organisation revient sur l\'offre Gratuit. Rien n\'est supprimé ; au-delà de 5 membres et 3 projets actifs, vous ne pouvez simplement plus en ajouter.'],
   ['Des freelances peuvent-ils participer ?', 'Oui : invitez-les par e-mail comme collaborateurs. Ils comptent dans le nombre de membres de votre offre.'],
 ];
-const CONTACT = 'mailto:contact@tala-solution.com?subject=CapJ%20-%20D%C3%A9marrage%20accompagn%C3%A9';
 
 const Essai = ({ className = 'v-btn v-btn-violet' }: { className?: string }) => (
   <Link href="/inscription" className={className}>Commencer gratuitement<Arrow /></Link>
@@ -44,7 +37,7 @@ const SEMAINE = [
 ];
 
 export function Landing() {
-  useEffect(() => { document.title = 'CapJ – Une date, un tableau, une livraison à l\'heure'; }, []);
+  useTitre('/');
 
   return (
     <div className="vitrine">
@@ -149,6 +142,7 @@ export function Landing() {
             </li>
           ))}
         </ol>
+        <p className="v-texte-p v-centre">Pour aller plus loin : <Link href="/tableau-kanban-en-ligne" className="v-souligne">le tableau Kanban de CapJ</Link> et <Link href="/logiciel-gestion-projet-pme" className="v-souligne">à qui convient ce logiciel de gestion de projet</Link>.</p>
       </section>
 
       <section id="tarifs" className="v-gris">
@@ -158,13 +152,13 @@ export function Landing() {
             {OFFRES.map((o) => (
               <div key={o.nom} className={`v-offre${o.vedette ? ' vedette' : ''}`}>
                 <h3>{o.nom}{o.vedette && <span className="v-recommande">Recommandé</span>}</h3>
-                <div className="v-prix">{o.prix}{o.annuel && <span> HT / mois</span>}</div>
+                <div className="v-prix">{o.prix} €{o.annuel && <span> HT / mois</span>}</div>
                 <p>{o.membres} · {o.projets}</p>
-                <p className="v-annuel">{o.annuel ? `ou ${o.annuel} HT / an (2 mois offerts)` : 'Sans carte bancaire, sans limite de durée'}</p>
+                <p className="v-annuel">{o.annuel ? `ou ${o.annuel} € HT / an (2 mois offerts)` : 'Sans carte bancaire, sans limite de durée'}</p>
               </div>
             ))}
           </div>
-          <p className="v-texte-p v-centre">Offre Gratuit sans limite de durée · Sans engagement · 2 mois offerts en annuel · <a href="#questions" className="v-souligne">Toutes les conditions</a></p>
+          <p className="v-texte-p v-centre">Offre Gratuit sans limite de durée · Sans engagement · 2 mois offerts en annuel · <Link href="/tarifs" className="v-souligne">Le détail des offres</Link></p>
           <p className="v-texte-p v-centre">Besoin d'aide pour démarrer ? TALA lance votre premier projet avec vous, sur devis. <a href={CONTACT} className="v-souligne">Nous contacter</a></p>
         </div>
       </section>

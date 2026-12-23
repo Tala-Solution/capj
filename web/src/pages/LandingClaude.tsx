@@ -74,10 +74,17 @@ const mouvementReduit = () => window.matchMedia('(prefers-reduced-motion: reduce
 export function SectionClaude() {
   const { toast } = useToast();
   // Sans animation demandée par le système : chaque scène s'affiche terminée, et rien ne démarre seul.
-  const [lecture, setLecture] = useState(() => !mouvementReduit());
-  const [{ n, t }, setHorloge] = useState(() => ({ n: 0, t: mouvementReduit() ? reperes(SCENES[0]).fin : 0 }));
+  // (Réglé après le premier affichage : le HTML préparé à la compilation est le même pour tous.)
+  const [lecture, setLecture] = useState(true);
+  const [{ n, t }, setHorloge] = useState({ n: 0, t: 0 });
   const [visible, setVisible] = useState(false);
   const plateau = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!mouvementReduit()) return;
+    setLecture(false);
+    setHorloge({ n: 0, t: reperes(SCENES[0]).fin });
+  }, []);
 
   useEffect(() => {
     const o = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { threshold: 0.3 });

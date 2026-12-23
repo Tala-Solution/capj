@@ -1,14 +1,9 @@
 # CapJ – https://capj.fr
+# Les écrans de l'application ne sont pas interdits ici : le serveur les marque « noindex », ce que les robots
+# ne peuvent lire que s'ils ont le droit d'ouvrir la page.
 User-agent: *
 Allow: /
 Disallow: /api/
-Disallow: /projets/
-Disallow: /equipe
-Disallow: /abonnement
-Disallow: /profil
-Disallow: /corbeille
-Disallow: /retours
-Disallow: /invitation
-Disallow: /reinitialiser
 
+# Présentation pour les assistants IA : https://capj.fr/llms.txt
 Sitemap: https://capj.fr/sitemap.xml
