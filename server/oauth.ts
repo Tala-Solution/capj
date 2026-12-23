@@ -1,6 +1,7 @@
-// Autorisation OAuth 2.1 du connecteur Claude (MCP) : chaque utilisateur se connecte avec son compte CapJ,
-// accepte l'accès sur la page /autoriser, puis Claude reçoit un jeton limité à l'adresse /mcp.
+// Autorisation OAuth 2.1 du connecteur MCP (Claude, ChatGPT) : chaque utilisateur se connecte avec son compte CapJ,
+// accepte l'accès sur la page /autoriser, puis l'assistant reçoit un jeton limité à l'adresse /mcp.
 // Exigences de Claude : https://claude.com/docs/connectors/building/authentication
+// Exigences de ChatGPT : https://developers.openai.com/plugins/build/auth
 import crypto from 'node:crypto';
 import type { Db } from './db.ts';
 import { fail, sendJson, type Router } from './http.ts';
@@ -11,12 +12,16 @@ const ACCESS_TTL_MS = 60 * 60 * 1000;            // jeton d'accès : 1 heure
 const REFRESH_TTL_MS = 60 * 24 * 3600 * 1000;    // jeton de renouvellement : 60 jours sans utilisation
 const SCOPE = 'tickets';
 
-// Seules les applications Claude peuvent recevoir un code : claude.ai (web, bureau, mobile)
+// Seuls Claude et ChatGPT peuvent recevoir un code : claude.ai (web, bureau, mobile), chatgpt.com
 // et Claude Code, qui écoute sur l'ordinateur de l'utilisateur, sur un port variable.
-const HOSTED_CALLBACKS = ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback'];
+const HOSTED_CALLBACKS = ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback', 'https://chatgpt.com/connector_platform_oauth_redirect'];
+// ChatGPT peut aussi utiliser une adresse de retour propre à chaque connexion.
+const CHATGPT_CALLBACK = /^https:\/\/chatgpt\.com\/connector\/oauth\/[\w-]{1,100}$/;
 const LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?(\/[^?#]*)?$/;
 const withoutPort = (uri: string) => uri.replace(LOOPBACK, 'http://$1$3');
-const allowedRedirect = (uri: unknown): uri is string => typeof uri === 'string' && uri.length <= 200 && (HOSTED_CALLBACKS.includes(uri) || LOOPBACK.test(uri));
+const allowedRedirect = (uri: unknown): uri is string => typeof uri === 'string' && uri.length <= 200 && (HOSTED_CALLBACKS.includes(uri) || CHATGPT_CALLBACK.test(uri) || LOOPBACK.test(uri));
+// Assistant qui recevra le code, d'après l'adresse de retour (vérifiée) et non d'après le nom déclaré.
+const assistantOf = (uri: string): 'Claude' | 'ChatGPT' => (uri.startsWith('https://chatgpt.com/') ? 'ChatGPT' : 'Claude');
 
 // Enregistrement d'une application (RFC 7591) sans rien stocker : l'identifiant contient le nom et les adresses
 // de retour, revérifiées à chaque lecture. Le nom est déclaratif : la page d'autorisation affiche aussi l'adresse.
@@ -64,9 +69,10 @@ export function setupOAuth({ router, db, now, baseUrl, requireUser }: OAuthDeps)
   router.add('POST', '/api/oauth/register', async (ctx) => {
     const redirects: unknown = ctx.body.redirect_uris;
     if (!Array.isArray(redirects) || !redirects.length || redirects.length > 5 || !redirects.every(allowedRedirect)) {
-      fail(400, 'invalid_redirect_uri', { error_description: 'Ce connecteur est réservé aux applications Claude.' });
+      fail(400, 'invalid_redirect_uri', { error_description: 'Ce connecteur est réservé à Claude et à ChatGPT.' });
     }
-    const name = String(ctx.body.client_name || 'Claude').trim().slice(0, 60) || 'Claude';
+    const fallback = assistantOf(redirects[0]);
+    const name = String(ctx.body.client_name || fallback).trim().slice(0, 60) || fallback;
     sendJson(ctx.res, 201, {
       client_id: encodeClient({ name, redirects }), client_name: name, redirect_uris: redirects,
       grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', scope: SCOPE,
@@ -79,15 +85,15 @@ export function setupOAuth({ router, db, now, baseUrl, requireUser }: OAuthDeps)
   function checkRequest(p: Record<string, unknown>): { client: Client; clientId: string; redirectUri: string; challenge: string } {
     const client = decodeClient(p.client_id);
     const redirectUri = p.redirect_uri;
-    if (!client || !allowedRedirect(redirectUri) || !client.redirects.some((r) => withoutPort(r) === withoutPort(redirectUri))) fail(400, 'Demande de connexion invalide. Relancez la connexion depuis Claude.');
-    if (p.response_type !== 'code' || p.code_challenge_method !== 'S256' || !/^[\w-]{43}$/.test(String(p.code_challenge))) fail(400, 'Demande de connexion incomplète. Relancez la connexion depuis Claude.');
+    if (!client || !allowedRedirect(redirectUri) || !client.redirects.some((r) => withoutPort(r) === withoutPort(redirectUri))) fail(400, 'Demande de connexion invalide. Relancez la connexion depuis votre assistant.');
+    if (p.response_type !== 'code' || p.code_challenge_method !== 'S256' || !/^[\w-]{43}$/.test(String(p.code_challenge))) fail(400, 'Demande de connexion incomplète. Relancez la connexion depuis votre assistant.');
     if (p.resource && String(p.resource).replace(/\/+$/, '') !== resource) fail(400, "Cette demande ne concerne pas l'adresse du connecteur CapJ.");
     return { client, clientId: String(p.client_id), redirectUri, challenge: String(p.code_challenge) };
   }
   router.add('GET', '/api/oauth/request', async (ctx) => {
     requireUser(ctx);
     const r = checkRequest(Object.fromEntries(ctx.query));
-    return { client_name: r.client.name, redirect_host: new URL(r.redirectUri).host, local: LOOPBACK.test(r.redirectUri) };
+    return { assistant: assistantOf(r.redirectUri), client_name: r.client.name, redirect_host: new URL(r.redirectUri).host, local: LOOPBACK.test(r.redirectUri) };
   });
   router.add('POST', '/api/oauth/authorize', async (ctx) => {
     const user = requireUser(ctx);
@@ -128,7 +134,7 @@ export function setupOAuth({ router, db, now, baseUrl, requireUser }: OAuthDeps)
       if (!c || c.expires_at < now() || c.client_id !== clientId || c.redirect_uri !== p.get('redirect_uri') || c.code_challenge !== challenge) return invalidGrant('Code invalide ou expiré.');
       const t = issue();
       await db.run('INSERT INTO oauth_grants (user_id, client_id, client_name, access_hash, access_expires_at, refresh_hash, refresh_expires_at, created_at) VALUES (?,?,?,?,?,?,?,?)',
-        c.user_id, clientId, decodeClient(clientId)?.name ?? 'Claude', ...t.row, now());
+        c.user_id, clientId, decodeClient(clientId)?.name ?? assistantOf(c.redirect_uri), ...t.row, now());
       return t.reply;
     }
     if (p.get('grant_type') === 'refresh_token') {

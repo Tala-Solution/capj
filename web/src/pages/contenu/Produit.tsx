@@ -122,6 +122,7 @@ export function GestionProjetClaude() {
         ['Faut-il un abonnement payant à Claude ?', 'Non. L\'offre gratuite de Claude suffit, avec un seul connecteur personnalisé. Dans une offre Team ou Enterprise, un propriétaire doit d\'abord ajouter le connecteur pour l\'organisation.'],
         ['Le connecteur est-il compris dans CapJ ?', 'Oui, dans toutes les offres, y compris l\'offre Gratuit.'],
         ['Mes données sont-elles transmises à Anthropic ?', 'Les contenus que Claude lit pour vous répondre sont transmis à Anthropic, son éditeur. Tant que vous ne connectez pas Claude, rien ne lui est envoyé.'],
+        ['Le connecteur fonctionne-t-il avec ChatGPT ?', 'Oui, à la même adresse, depuis ChatGPT sur le web. Pour modifier des tickets, OpenAI demande une offre Business, Enterprise ou Edu ; avec ChatGPT Pro, l\'accès est limité à la lecture.'],
         ['Toute l\'équipe doit-elle utiliser Claude ?', 'Non. Chacun connecte son propre compte s\'il le souhaite. Les autres voient simplement le tableau bouger.'],
       ]} />
     </PageContenu>
@@ -146,7 +147,7 @@ export function Tarifs() {
         <li><b>Plus de 30 personnes :</b> Illimité, 59 € HT par mois, quel que soit l'effectif.</li>
       </ul>
       <h2>Ce qui est compris</h2>
-      <p>Toutes les offres donnent accès au tableau, au compte à rebours, à la courbe d'avancement, au journal des décisions, aux pièces jointes et au <Link href="/gestion-projet-claude">connecteur Claude</Link>. Seuls le nombre de membres et le nombre de projets actifs changent.</p>
+      <p>Toutes les offres donnent accès au tableau, au compte à rebours, à la courbe d'avancement, au journal des décisions, aux pièces jointes et au <Link href="/gestion-projet-claude">connecteur pour Claude</Link> et ChatGPT. Seuls le nombre de membres et le nombre de projets actifs changent.</p>
       <Questions liste={[
         ['Y a-t-il un engagement ?', 'Non en paiement mensuel : vous résiliez en un clic, sans frais, et l\'abonnement reste actif jusqu\'à la fin du mois payé.'],
         ['Comment fonctionne le paiement annuel ?', 'Vous payez 10 mois pour 12, d\'avance. L\'année en cours n\'est pas remboursable. L\'abonnement se renouvelle automatiquement, et nous vous prévenons par e-mail 45 jours avant.'],

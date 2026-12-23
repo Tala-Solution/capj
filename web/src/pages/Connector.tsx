@@ -1,4 +1,4 @@
-// Connecteur Claude (MCP) : page d'autorisation (/autoriser) et carte « Claude » de la page Profil.
+// Connecteur MCP (Claude, ChatGPT) : page d'autorisation (/autoriser) et carte « Claude et ChatGPT » de la page Profil.
 import { useState } from 'react';
 import { api } from '../api';
 import { useSession } from '../session';
@@ -7,7 +7,8 @@ import { Button, Loading, useDialogs, useLoad, useToast } from '../ui';
 import { fmtTs } from '../util';
 import { AuthShell } from './Auth';
 
-interface RequestInfo { client_name: string; redirect_host: string; local: boolean }
+const EDITEURS = { Claude: 'Anthropic', ChatGPT: 'OpenAI' };
+interface RequestInfo { assistant: keyof typeof EDITEURS; client_name: string; redirect_host: string; local: boolean }
 export function AuthorizePage({ params }: { params: URLSearchParams }) {
   const { me } = useSession();
   const { showError } = useToast();
@@ -23,14 +24,14 @@ export function AuthorizePage({ params }: { params: URLSearchParams }) {
     } catch (e) { showError(e); setBusy(false); }
   };
   return (
-    <AuthShell title="Connecter Claude à CapJ">
+    <AuthShell title={`Connecter ${r.assistant} à CapJ`}>
       <p>L'application « {r.client_name} » demande l'accès au compte de <strong>{me.name}</strong> ({me.email}).</p>
       <p>Elle pourra, en votre nom et avec vos droits :</p>
       <ul>
         <li>lire vos projets, leurs tickets, commentaires et historiques ;</li>
         <li>créer, modifier, déplacer, commenter et supprimer des tickets.</li>
       </ul>
-      <p className="small muted">Les contenus lus sont transmis à Claude (Anthropic). Vous pouvez couper l'accès à tout moment dans « Mon profil ».</p>
+      <p className="small muted">Les contenus lus sont transmis à {r.assistant} ({EDITEURS[r.assistant]}). Vous pouvez couper l'accès à tout moment dans « Mon profil ».</p>
       <p className="small">Retour vers : <strong>{r.redirect_host}</strong></p>
       {r.local && <div className="notice small">Cette demande vient d'un programme de votre ordinateur. N'autorisez que si vous venez de lancer la connexion vous-même.</div>}
       <div className="row" style={{ marginTop: 16 }}>
@@ -49,14 +50,14 @@ export function ConnectorCard() {
     try { await navigator.clipboard.writeText(url); toast('Adresse copiée.'); } catch { toast("Copie impossible : sélectionnez l'adresse.", { kind: 'err' }); }
   };
   const revoke = async (id: number) => {
-    if (!(await confirm({ title: 'Couper cette connexion ?', message: "Claude n'aura plus accès à vos projets par cette connexion.", confirmLabel: 'Couper', danger: true }))) return;
+    if (!(await confirm({ title: 'Couper cette connexion ?', message: "L'assistant n'aura plus accès à vos projets par cette connexion.", confirmLabel: 'Couper', danger: true }))) return;
     try { await api('DELETE', `/api/connectors/${id}`); toast('Connexion coupée.'); } catch (e) { showError(e); }
     reload();
   };
   return (
     <div className="card" id="claude">
-      <h2>Claude</h2>
-      <p className="muted">Gérez vos tickets en discutant avec Claude. Dans Claude, ouvrez Paramètres › Connecteurs, ajoutez un connecteur personnalisé et collez cette adresse :</p>
+      <h2>Claude et ChatGPT</h2>
+      <p className="muted">Gérez vos tickets en discutant avec votre assistant. Dans Claude, ouvrez Paramètres › Connecteurs et ajoutez un connecteur personnalisé. Dans ChatGPT, sur le web, ouvrez Plugins, puis « + », et ajoutez un serveur MCP personnalisé. Collez-y cette adresse :</p>
       {error && <div className="error" role="alert">{error.message}</div>}
       {!data && !error && <Loading />}
       {data && (

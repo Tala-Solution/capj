@@ -294,7 +294,7 @@ export function createApp(opts: AppOptions = {}) {
       await run('UPDATE reset_tokens SET used = 1 WHERE token = ?', r.token);
       await run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(ctx.body.password), r.user_id);
       await run('DELETE FROM sessions WHERE user_id = ?', r.user_id); // déconnecte les autres appareils
-      await run('DELETE FROM oauth_grants WHERE user_id = ?', r.user_id); // et les connexions avec Claude
+      await run('DELETE FROM oauth_grants WHERE user_id = ?', r.user_id); // et les connexions avec Claude et ChatGPT
       await run('DELETE FROM oauth_codes WHERE user_id = ?', r.user_id);
     });
     return { ok: true };
@@ -1618,7 +1618,7 @@ export function createApp(opts: AppOptions = {}) {
   });
 
   // ===================================================================
-  // CONNECTEUR CLAUDE (MCP) : autorisation dans server/oauth.ts, outils dans server/mcp.ts
+  // CONNECTEUR MCP (Claude, ChatGPT) : autorisation dans server/oauth.ts, outils dans server/mcp.ts
   // ===================================================================
   const oauth = setupOAuth({ router, db, now, baseUrl, requireUser });
   // Contexte d'une route appelée par le connecteur. Seules des routes JSON sont appelées : elles n'utilisent ni req ni res.
@@ -1641,7 +1641,7 @@ export function createApp(opts: AppOptions = {}) {
       return c.project.id;
     },
   });
-  const MCP_ORIGINS = [oauth.issuer, 'https://claude.ai', 'https://claude.com'];
+  const MCP_ORIGINS = [oauth.issuer, 'https://claude.ai', 'https://claude.com', 'https://chatgpt.com'];
   router.add('POST', '/mcp', async (ctx) => {
     const origin = ctx.req.headers.origin;
     if (origin && !MCP_ORIGINS.includes(origin)) fail(403, 'Origine refusée.');
@@ -1791,7 +1791,7 @@ export function createApp(opts: AppOptions = {}) {
       for (const k of ['id', 'userId']) if (k in m.params && !/^\d{1,9}$/.test(m.params[k])) fail(404, 'Élément introuvable.');
       // Protection CSRF : toute écriture doit venir de notre interface (en-tête personnalisé + JSON).
       const webhook = req.method === 'POST' && pathname === '/api/stripe/webhook'; // signé par Stripe, vérifié dans la route
-      // Appels de Claude (pas de cookie lu : jeton ou code vérifié dans la route).
+      // Appels de Claude ou de ChatGPT (pas de cookie lu : jeton ou code vérifié dans la route).
       const connector = pathname === '/mcp' || pathname === '/api/oauth/token' || pathname === '/api/oauth/register';
       if (req.method !== 'GET' && !webhook && !connector && req.headers['x-requested-with'] !== 'capj') fail(403, 'Requête refusée.');
       const s = connector ? null : await getSessionUser(req);

@@ -294,7 +294,7 @@ ALTER TABLE caps ADD COLUMN IF NOT EXISTS next_shift_cap_id INTEGER;
 -- Clôture anticipée : la date du cap devient le jour de clôture ; la date cible prévue est gardée pour le bilan.
 ALTER TABLE caps ADD COLUMN IF NOT EXISTS planned_target_date DATE;
 
--- Connecteur Claude (MCP, voir server/oauth.ts) : autorisations données par un utilisateur à une application Claude.
+-- Connecteur MCP (voir server/oauth.ts) : autorisations données par un utilisateur à Claude ou à ChatGPT.
 -- Codes et jetons ne sont gardés que sous forme d'empreinte SHA-256. Horodatages en millisecondes.
 CREATE TABLE IF NOT EXISTS oauth_codes (
   code_hash TEXT PRIMARY KEY,                    -- code à usage unique, échangé contre des jetons

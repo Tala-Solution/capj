@@ -1,4 +1,4 @@
-// Connecteur Claude : serveur MCP (Model Context Protocol) sur /mcp, pour gérer les tickets depuis Claude.
+// Connecteur MCP (Model Context Protocol) sur /mcp, pour gérer les tickets depuis Claude ou ChatGPT.
 // Transport « Streamable HTTP » sans session : une requête JSON-RPC par POST, une réponse JSON.
 // Chaque outil passe par les routes de l'API (deps.api) : mêmes droits, historique, e-mails et temps réel que l'interface.
 import { HttpError, fail } from './http.ts';
@@ -243,7 +243,7 @@ export function createMcp(deps: McpDeps) {
     },
     {
       name: 'supprimer_ticket', title: 'Supprimer un ticket', annotations: DESTRUCTIVE,
-      description: "Supprime un ticket. Irréversible depuis Claude : à n'utiliser que si l'utilisateur l'a demandé pour ce ticket. Un collaborateur ne supprime que ses propres tickets.",
+      description: "Supprime un ticket. Irréversible depuis l'assistant : à n'utiliser que si l'utilisateur l'a demandé pour ce ticket. Un collaborateur ne supprime que ses propres tickets.",
       inputSchema: object({ ticket_id: ID('Identifiant du ticket.') }, ['ticket_id']),
       run: async (user, a) => { await api(user, 'DELETE', `/api/tickets/${id(a.ticket_id)}`); return { supprime: a.ticket_id }; },
     },
@@ -260,7 +260,7 @@ export function createMcp(deps: McpDeps) {
       if (unknown.length) fail(400, `Paramètre inconnu : ${unknown.join(', ')}. Paramètres acceptés : ${Object.keys(known).join(', ') || 'aucun'}.`);
       return { content: [{ type: 'text', text: JSON.stringify(await tool.run(user, args)) }] };
     } catch (e) {
-      // Erreur de saisie ou de droits : renvoyée à Claude, qui peut corriger. Le reste n'est jamais détaillé.
+      // Erreur de saisie ou de droits : renvoyée à l'assistant, qui peut corriger. Le reste n'est jamais détaillé.
       if (!(e instanceof HttpError)) console.error(`Connecteur, outil ${tool.name} :`, e);
       return { content: [{ type: 'text', text: e instanceof HttpError ? e.message : 'Erreur interne de CapJ. Réessayez dans un instant.' }], isError: true };
     }

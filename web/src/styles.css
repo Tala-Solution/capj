@@ -713,12 +713,16 @@ button.lien.lien-danger { color: var(--danger); }
   .v-semaine { grid-template-columns: 1fr; }
 }
 
-/* Connexion à Claude (23 décembre 2026) : conversation, lien MCP et tableau animés, voir LandingClaude.tsx. */
+/* Connexion à Claude et à ChatGPT (23 décembre 2026) : conversation, lien MCP et tableau animés, voir LandingClaude.tsx. */
 .vitrine .v-annonce { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px; background: #F2EFFF; color: #4428B8; font-size: .9375rem; font-weight: 600; transition: background-color .2s; }
 .vitrine .v-annonce:hover { background: #E8E2FF; }
 .v-annonce b { padding: 3px 10px; border-radius: 999px; background: #5B3FE0; color: #FFFFFF; font-size: .8125rem; font-weight: 700; }
 .v-annonce:hover .fleche .trait { transform: scaleX(1); } .v-annonce:hover .fleche .chevron { transform: translateX(3px); }
 .c-demo { display: flex; flex-direction: column; gap: 24px; }
+#claude .v-h2 { text-wrap: balance; }
+.c-choix { align-self: center; display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: #F2EFFF; }
+.vitrine .c-choix button { min-height: 44px; padding: 8px 24px; border: 0; border-radius: 999px; background: none; color: #4428B8; font-size: 1rem; font-weight: 700; }
+.vitrine .c-choix button:hover { background: #E8E2FF; } .vitrine .c-choix button[aria-pressed="true"] { background: #5B3FE0; color: #FFFFFF; }
 .c-plateau { display: grid; grid-template-columns: minmax(0, 340px) 72px minmax(0, 1fr); padding: 32px; border-radius: 24px; background: #ECE8FE; }
 .c-plateau p { margin: 0; }
 .c-fenetre { height: 460px; border-radius: 16px; background: #FFFFFF; box-shadow: 0 16px 40px rgba(10, 37, 64, .1); overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
@@ -786,7 +790,7 @@ button.lien.lien-danger { color: var(--danger); }
 .c-scene > span { color: var(--v-gris); }
 .vitrine .c-pause { align-self: center; gap: 8px; padding: 8px 14px; border: 0; background: none; color: #425466; font-size: .875rem; }
 .vitrine .c-pause:hover { background: #F2EFFF; color: #5B3FE0; } .c-pause svg { fill: currentColor; }
-.vitrine .c-scene:focus-visible, .vitrine .c-pause:focus-visible, .vitrine .c-adresse button:focus-visible { outline: 3px solid #5B3FE0; outline-offset: 4px; }
+.vitrine .c-choix button:focus-visible, .vitrine .c-scene:focus-visible, .vitrine .c-pause:focus-visible, .vitrine .c-adresse button:focus-visible { outline: 3px solid #5B3FE0; outline-offset: 4px; }
 
 .c-brancher { padding: 32px; border-radius: 20px; box-shadow: inset 0 0 0 1px #E3E6EF; display: flex; flex-direction: column; gap: 24px; }
 .c-brancher h3 { margin: 0; font-size: 1.375rem; letter-spacing: -.02em; }

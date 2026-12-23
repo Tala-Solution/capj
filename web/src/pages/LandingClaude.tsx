@@ -1,4 +1,5 @@
-// Section « Claude » de la page vitrine : la connexion MCP montrée en trois scènes animées.
+// Section « Claude et ChatGPT » de la page vitrine : la connexion MCP montrée en trois scènes animées.
+// Le visiteur choisit son assistant : la conversation et les étapes de connexion s'adaptent.
 // À gauche une conversation, à droite le tableau qui réagit, entre les deux le lien MCP.
 // Projet de démonstration de la vitrine (« Lancement du site »), sans aucune donnée réelle.
 // L'animation suit une horloge (t, en ms) : tout l'affichage se déduit de la scène et de t.
@@ -33,8 +34,8 @@ const CARTES: Carte[] = [
 ];
 const SCENES: Scene[] = [
   {
-    titre: 'Une liste devient des tickets', texte: 'Collez vos notes de réunion. Claude crée les cartes, jusqu\'à 50 à la fois.',
-    resume: 'On demande à Claude d\'ajouter une bannière cookies, une page 404 et un plan d\'accès : trois cartes apparaissent dans la colonne À faire.',
+    titre: 'Une liste devient des tickets', texte: 'Collez vos notes de réunion. Les cartes se créent, jusqu\'à 50 à la fois.',
+    resume: 'On demande à l\'assistant d\'ajouter une bannière cookies, une page 404 et un plan d\'accès : trois cartes apparaissent dans la colonne À faire.',
     demande: 'Ajoute au site : bannière cookies, page 404 et plan d\'accès.', outil: 'Créer des tickets',
     reponse: 'C\'est fait. Les trois tickets sont dans «\u00a0À\u00a0faire\u00a0».', vue: 0,
     ajouts: [
@@ -46,17 +47,33 @@ const SCENES: Scene[] = [
   },
   {
     titre: 'Une phrase fait avancer une carte', texte: 'Colonne, responsable, cap, commentaire : vous le dites, le tableau suit.',
-    resume: 'On dit à Claude que le formulaire de contact est prêt : la carte passe de En cours à À tester et change de responsable.',
+    resume: 'On dit à l\'assistant que le formulaire de contact est prêt : la carte passe de En cours à À tester et change de responsable.',
     demande: 'Le formulaire de contact est prêt. Passe-le à tester et confie-le à Inès.', outil: 'Modifier un ticket',
     reponse: '«\u00a0Formulaire de contact\u00a0» est dans «\u00a0À\u00a0tester\u00a0», confié à Inès.', vue: 1,
     change: { id: 'contact', col: 2, rang: 1, qui: 'IM' }, compteurs: [8, 1, 2, 18],
   },
   {
-    titre: 'Une question suffit pour faire le point', texte: 'Claude lit le projet et répond avec les chiffres du moment.',
-    resume: 'On demande à Claude où en est le site : il répond qu\'il reste 11 tickets et 42 jours.',
+    titre: 'Une question suffit pour faire le point', texte: 'L\'assistant lit le projet et répond avec les chiffres du moment.',
+    resume: 'On demande à l\'assistant où en est le site : il répond qu\'il reste 11 tickets et 42 jours.',
     demande: 'Où en est le site ?', outil: 'Consulter un projet',
     reponse: '18 tickets sur 29 sont faits, à 42 jours de la date. Il en reste 11 : 8 à faire, 2 en cours et 1 à tester.', vue: 0,
     compteurs: COMPTEURS, releve: true,
+  },
+];
+
+// Les deux assistants : seuls changent le nom affiché et la marche à suivre pour connecter CapJ.
+const ASSISTANTS = [
+  {
+    nom: 'Claude',
+    ajouter: <>Ouvrez <a href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer" className="v-souligne">vos connecteurs</a>, puis ajoutez un connecteur personnalisé.</>,
+    autoriser: 'Connectez-vous avec votre compte CapJ, puis cliquez sur « Autoriser ».',
+    offres: null,
+  },
+  {
+    nom: 'ChatGPT',
+    ajouter: <>Sur <a href="https://chatgpt.com" target="_blank" rel="noreferrer" className="v-souligne">chatgpt.com</a>, ouvrez Plugins, cliquez sur « + », puis ajoutez un serveur MCP personnalisé, avec OAuth.</>,
+    autoriser: 'Installez le plugin créé, connectez-vous avec votre compte CapJ, puis cliquez sur « Autoriser ».',
+    offres: 'Pour modifier des tickets, il faut une offre ChatGPT Business, Enterprise ou Edu. Avec ChatGPT Pro, OpenAI limite les serveurs personnalisés à la lecture. Par défaut, ChatGPT vous demande de confirmer chaque modification.',
   },
 ];
 
@@ -75,6 +92,7 @@ export function SectionClaude() {
   const { toast } = useToast();
   // Sans animation demandée par le système : chaque scène s'affiche terminée, et rien ne démarre seul.
   // (Réglé après le premier affichage : le HTML préparé à la compilation est le même pour tous.)
+  const [ia, setIa] = useState(ASSISTANTS[0]);
   const [lecture, setLecture] = useState(true);
   const [{ n, t }, setHorloge] = useState({ n: 0, t: 0 });
   const [visible, setVisible] = useState(false);
@@ -129,21 +147,24 @@ export function SectionClaude() {
   return (
     <section id="claude" className="v-large v-section">
       <div className="v-texte v-centre">
-        <h2 className="v-h2">Dites-le à Claude, c'est sur le tableau.</h2>
-        <p>CapJ se connecte à Claude, l'assistant d'Anthropic, par un connecteur MCP. Vos tickets se créent, avancent et se retrouvent depuis une simple conversation.</p>
+        <h2 className="v-h2">Dites-le à Claude ou à ChatGPT, c'est sur le tableau.</h2>
+        <p>CapJ se connecte à votre assistant par un connecteur MCP. Vos tickets se créent, avancent et se retrouvent depuis une simple conversation.</p>
       </div>
 
       <div className="c-demo">
+        <div className="c-choix" role="group" aria-label="Votre assistant">
+          {ASSISTANTS.map((a) => <button key={a.nom} type="button" aria-pressed={a === ia} onClick={() => setIa(a)}>{a.nom}</button>)}
+        </div>
         <div className="c-plateau" ref={plateau} aria-hidden="true">
           <div className="c-fenetre c-chat">
-            <div className="c-titre">Conversation avec Claude</div>
+            <div className="c-titre">Conversation avec {ia.nom}</div>
             <div className="c-fil" key={n}>
               {envoye && <p className="c-demande">{s.demande}</p>}
               {t >= r.appel && <p className={`c-outil${fait ? ' fait' : ''}`}><i />CapJ : {s.outil}</p>}
               {reponse && <p className="c-reponse">{reponse}</p>}
             </div>
             <div className="c-saisie">
-              <span className={frappe ? 'c-frappe' : undefined}>{frappe || 'Écrire à Claude…'}</span>
+              <span className={frappe ? 'c-frappe' : undefined}>{frappe || `Écrire à ${ia.nom}…`}</span>
               <b className={frappe.length === s.demande.length ? 'pret' : undefined}><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 19V5M6 11l6-6 6 6" /></svg></b>
             </div>
           </div>
@@ -191,19 +212,20 @@ export function SectionClaude() {
       </div>
 
       <div className="c-brancher">
-        <h3>Trois étapes pour connecter Claude</h3>
+        <h3>Trois étapes pour connecter {ia.nom}</h3>
         <ol>
           <li><b>Copiez l'adresse du connecteur.</b>
             <span className="c-adresse"><code>{ADRESSE}</code><button type="button" onClick={copier} aria-label="Copier l'adresse du connecteur">Copier</button></span>
           </li>
-          <li><b>Ajoutez-la dans Claude.</b>
-            <span>Ouvrez <a href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer" className="v-souligne">vos connecteurs</a>, puis ajoutez un connecteur personnalisé.</span>
+          <li><b>Ajoutez-la dans {ia.nom}.</b>
+            <span>{ia.ajouter}</span>
           </li>
           <li><b>Autorisez l'accès.</b>
-            <span>Connectez-vous avec votre compte CapJ, puis cliquez sur « Autoriser ».</span>
+            <span>{ia.autoriser}</span>
           </li>
         </ol>
-        <p>Claude agit avec votre compte et vos droits, rien de plus. Vous coupez l'accès quand vous voulez, dans « Mon profil ».</p>
+        {ia.offres && <p>{ia.offres}</p>}
+        <p>{ia.nom} agit avec votre compte et vos droits, rien de plus. Vous coupez l'accès quand vous voulez, dans « Mon profil ».</p>
       </div>
     </section>
   );

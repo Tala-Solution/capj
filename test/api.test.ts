@@ -689,7 +689,7 @@ test('Logo : recherche sur le site (candidats, contrôle du type, adresses inter
   assert.equal(r.status, 422); assert.match(r.data.error, /non autorisée/);
 });
 
-// ---------- Connecteur Claude (MCP) ----------
+// ---------- Connecteur MCP (Claude, ChatGPT) ----------
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
 const VERIFIER = 'v'.repeat(43);
 const form = (path: string, fields: Record<string, string>) => fetch(base + path, { method: 'POST', body: new URLSearchParams(fields) })
@@ -703,15 +703,15 @@ async function authRequest(clientId: string, redirect = CALLBACK) {
   const { createHash } = await import('node:crypto');
   return { client_id: clientId, redirect_uri: redirect, response_type: 'code', state: 'abc', code_challenge_method: 'S256', code_challenge: createHash('sha256').update(VERIFIER).digest('base64url') };
 }
-async function connect(c: Client): Promise<{ access: string; refresh: string; clientId: string; code: string }> {
-  const clientId = await register();
-  const r = await c.call('POST', '/api/oauth/authorize', { ...await authRequest(clientId), accept: true });
+async function connect(c: Client, callback = CALLBACK): Promise<{ access: string; refresh: string; clientId: string; code: string }> {
+  const clientId = await register(callback);
+  const r = await c.call('POST', '/api/oauth/authorize', { ...await authRequest(clientId, callback), accept: true });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const back = new URL(r.data.redirect);
-  assert.equal(back.origin + back.pathname, CALLBACK);
+  assert.equal(back.origin + back.pathname, callback);
   assert.equal(back.searchParams.get('state'), 'abc');
   const code = back.searchParams.get('code')!;
-  const t = await form('/api/oauth/token', { grant_type: 'authorization_code', code, client_id: clientId, redirect_uri: CALLBACK, code_verifier: VERIFIER });
+  const t = await form('/api/oauth/token', { grant_type: 'authorization_code', code, client_id: clientId, redirect_uri: callback, code_verifier: VERIFIER });
   assert.equal(t.status, 200, JSON.stringify(t.data));
   return { access: t.data.access_token, refresh: t.data.refresh_token, clientId, code };
 }
@@ -737,7 +737,7 @@ test('Connecteur Claude : découverte, autorisation, jetons à usage unique, ré
   // Le cookie de session ne donne pas accès au connecteur, et le jeton du connecteur ne donne pas accès à l'API.
   assert.equal((await admin.call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' })).status, 401);
 
-  // Applications autres que Claude refusées, y compris avec un identifiant fabriqué à la main.
+  // Applications autres que Claude et ChatGPT refusées, y compris avec un identifiant fabriqué à la main.
   const evil = 'https://pirate.example/retour';
   const reg = await fetch(`${base}/api/oauth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redirect_uris: [evil] }) });
   assert.equal(reg.status, 400);
@@ -779,6 +779,23 @@ test('Connecteur Claude : découverte, autorisation, jetons à usage unique, ré
   assert.equal((await collab.call('DELETE', `/api/connectors/${mine[0].id}`)).status, 404);
   assert.equal((await admin.call('DELETE', `/api/connectors/${mine[0].id}`)).status, 200);
   assert.equal((await rpc(k2.access, 'tools/list')).status, 401);
+});
+
+test('Connecteur ChatGPT : adresses de retour, autorisation et outils', async () => {
+  for (const callback of ['https://chatgpt.com/connector_platform_oauth_redirect', 'https://chatgpt.com/connector/oauth/aB3_x-9']) {
+    const info = await admin.call('GET', `/api/oauth/request?${new URLSearchParams(await authRequest(await register(callback), callback))}`);
+    assert.equal(info.data.assistant, 'ChatGPT', 'reconnu par son adresse de retour, quel que soit le nom déclaré');
+    assert.equal(info.data.redirect_host, 'chatgpt.com'); assert.equal(info.data.local, false);
+    const { access } = await connect(admin, callback);
+    assert.equal((await rpc(access, 'tools/list', {}, { Origin: 'https://chatgpt.com' })).status, 200);
+    assert.ok(Array.isArray((await tool(access, 'lister_projets')).projets));
+  }
+  // Adresses qui ressemblent à celles de ChatGPT : refusées.
+  for (const uri of ['https://chatgpt.com.pirate.example/connector/oauth/a', 'http://chatgpt.com/connector/oauth/a', 'https://chatgpt.com/connector/oauth/a/../../b', 'https://chatgpt.com/connector/oauth/a?x=1', 'https://chatgpt.com/g/autre']) {
+    const r = await fetch(`${base}/api/oauth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redirect_uris: [uri] }) });
+    assert.equal(r.status, 400, uri);
+  }
+  for (const { id } of (await admin.call('GET', '/api/connectors')).data.connectors) await admin.call('DELETE', `/api/connectors/${id}`);
 });
 
 test('Connecteur Claude : gérer les tickets avec les droits de l\'utilisateur', async () => {
