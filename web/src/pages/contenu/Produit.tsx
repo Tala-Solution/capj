@@ -1,6 +1,7 @@
 // Pages publiques « produit » : le logiciel, le Kanban, la connexion à Claude, les tarifs, à propos.
 // Rien d'annoncé ici qui n'existe pas dans l'application. Titres et descriptions : seo.ts.
-import { OFFRES } from '../../offres';
+import { Fragment } from 'react';
+import { EFFECTIFS, OFFRES, PAR_UTILISATEUR, RELEVE_LE } from '../../offres';
 import { Link } from '../../router';
 import { Arrow } from '../../ui';
 import { ACopier, Commencer, CONTACT, PageContenu, Questions, Tableau } from './Cadre';
@@ -146,6 +147,13 @@ export function Tarifs() {
         <li><b>25 personnes, une quinzaine de projets :</b> Structure, 29 € HT par mois, soit 1,16 € HT par personne.</li>
         <li><b>Plus de 30 personnes :</b> Illimité, 59 € HT par mois, quel que soit l'effectif.</li>
       </ul>
+      <h2>Prix par équipe ou prix par personne ?</h2>
+      <p>Beaucoup d'outils facturent chaque utilisateur : la facture grandit à chaque arrivée. Avec CapJ, <b>une équipe de 15 personnes paie 19 € HT par mois</b>, au moins trois fois moins qu'avec Trello Standard et cinq fois moins qu'avec monday Basique.</p>
+      <Tableau compact legende="Prix par mois pour toute l'équipe" entetes={['Équipe', 'CapJ', ...PAR_UTILISATEUR.map((c) => c.nom)]} lignes={EFFECTIFS.map((e) => [
+        `${e.personnes} personnes`, <b>{OFFRES.find((o) => o.nom === e.offre)!.prix} € ({e.offre})</b>, ...PAR_UTILISATEUR.map((c) => `${e.personnes * c.prix} $`),
+      ])} />
+      <p className="g-note">CapJ : prix hors taxes, paiement mensuel sans engagement. {PAR_UTILISATEUR.map((c, i) => <Fragment key={c.nom}>{i > 0 && ' ; '}<a href={c.source} target="_blank" rel="noopener noreferrer">{c.nom}</a> : {c.prix} $ par utilisateur et par mois</Fragment>)}, tous deux avec paiement annuel. Prix publics en dollars, relevés le {RELEVE_LE}. Les fonctions diffèrent d'un outil à l'autre.</p>
+      <p>Jusqu'à 10 personnes, regardez aussi les offres gratuites : celle de CapJ va jusqu'à 5 membres, celle de Trello jusqu'à 10 collaborateurs.</p>
       <h2>Ce qui est compris</h2>
       <p>Toutes les offres donnent accès au tableau, au compte à rebours, à la courbe d'avancement, au journal des décisions, aux pièces jointes et au <Link href="/gestion-projet-claude">connecteur pour Claude</Link> et ChatGPT. Seuls le nombre de membres et le nombre de projets actifs changent.</p>
       <Questions liste={[

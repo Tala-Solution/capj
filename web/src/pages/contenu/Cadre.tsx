@@ -59,9 +59,10 @@ export function Questions({ liste }: { liste: [string, ReactNode][] }) {
   );
 }
 
-export function Tableau({ legende, entetes, lignes }: { legende: string; entetes: string[]; lignes: ReactNode[][] }) {
+// compact : colonnes courtes, qui tiennent sur un téléphone sans défilement.
+export function Tableau({ legende, entetes, lignes, compact }: { legende: string; entetes: string[]; lignes: ReactNode[][]; compact?: boolean }) {
   return (
-    <div className="g-tableau" tabIndex={0} role="region" aria-label={legende}>
+    <div className={`g-tableau${compact ? ' g-compact' : ''}`} tabIndex={0} role="region" aria-label={legende}>
       <table>
         <caption>{legende}</caption>
         <thead><tr>{entetes.map((e) => <th key={e} scope="col">{e}</th>)}</tr></thead>

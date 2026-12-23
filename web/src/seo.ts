@@ -46,7 +46,7 @@ export const PAGES: PagePublique[] = [
     path: '/tarifs', nom: 'Tarifs', groupe: 'produit', maj: '2026-12-23',
     title: 'Tarifs CapJ : gratuit, puis un prix par équipe dès 19 €',
     description: 'Gratuit jusqu\'à 5 membres, puis 19, 29 ou 59 € HT par mois pour toute l\'équipe. Sans engagement, 2 mois offerts en annuel. Le détail des quatre offres.',
-    resume: 'les quatre offres (Gratuit, Équipe, Structure, Illimité), leurs limites et les conditions de résiliation.',
+    resume: 'les quatre offres (Gratuit, Équipe, Structure, Illimité), leurs limites, la comparaison avec un prix par utilisateur et les conditions de résiliation.',
   },
   {
     path: '/calcul-jours-ouvres', nom: 'Calcul des jours ouvrés', groupe: 'outils', maj: '2026-12-23', guide: true,
