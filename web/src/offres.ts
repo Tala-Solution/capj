@@ -2,7 +2,7 @@
 // Prix validés le 23 décembre 2026 (HT, par mois, par organisation). Offre Gratuit : sans limite de durée.
 export interface Offre { nom: string; prix: number; annuel: number | null; membres: string; projets: string; vedette?: boolean }
 export const OFFRES: Offre[] = [
-  { nom: 'Gratuit', prix: 0, annuel: null, membres: 'Jusqu\'à 5 membres', projets: '3 projets actifs' },
+  { nom: 'Gratuit', prix: 0, annuel: null, membres: 'Jusqu\'à 3 membres', projets: '2 projets actifs' },
   { nom: 'Équipe', prix: 29, annuel: 290, membres: 'Jusqu\'à 15 membres', projets: 'Projets illimités', vedette: true },
   { nom: 'Illimité', prix: 79, annuel: 790, membres: 'Membres illimités', projets: 'Projets illimités' },
 ];

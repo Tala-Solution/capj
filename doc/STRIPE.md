@@ -73,7 +73,7 @@ Le code ne dépend d'aucune bibliothèque Stripe : `server/stripe.ts` appelle l'
    Puis relancer le déploiement (Actions › Tests et déploiement › Run workflow, branche `production`) : le workflow
    écrit ces valeurs dans `~/capj/.env` sur le VPS et recrée le conteneur. Rien à taper sur le serveur.
    Phase de test sur le site en ligne : mêmes étapes avec `sk_test_…` et le webhook du bac à sable.
-4. Les organisations qui profitaient de l'accès gratuit (limites d'Équipe) passent alors sur l'offre Gratuit (5 membres, 3 projets actifs) : celles qui dépassent gardent tout mais ne peuvent plus ajouter de membre ni de projet. Prévenir les utilisateurs avant.
+4. Les organisations qui profitaient de l'accès gratuit (limites d'Équipe) passent alors sur l'offre Gratuit (3 membres, 2 projets actifs) : celles qui dépassent gardent tout mais ne peuvent plus ajouter de membre ni de projet. Prévenir les utilisateurs avant.
 
 ## À valider par l'expert-comptable
 

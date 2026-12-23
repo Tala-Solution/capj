@@ -103,7 +103,7 @@ export function Cgu() {
       </ul>
 
       <h2>4. Offre Gratuit</h2>
-      <p>Toute nouvelle organisation démarre sur l'offre Gratuit, sans carte bancaire et sans limite de durée, limitée à 5 membres et 3 projets actifs. TALA peut faire évoluer le contenu de cette offre gratuite en prévenant les administrateurs par e-mail au moins 30 jours à l'avance.</p>
+      <p>Toute nouvelle organisation démarre sur l'offre Gratuit, sans carte bancaire et sans limite de durée, limitée à 3 membres et 2 projets actifs. TALA peut faire évoluer le contenu de cette offre gratuite en prévenant les administrateurs par e-mail au moins 30 jours à l'avance.</p>
 
       <h2>5. Offres, prix et paiement</h2>
       <ul>

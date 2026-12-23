@@ -60,8 +60,8 @@ export function BillingPage() {
           <Button small onClick={openPortal} disabled={busy}>Mettre à jour</Button></div>}
         {b.paiement === 'beta' ? null : b.read_only ? (
           <div className="banner-warn">{b.sub_status === 'ended' ? 'Abonnement terminé' : 'Essai terminé'} : lecture seule. Données conservées jusqu'au {fmtTs(b.purge_at ?? Date.now())}.</div>
-        ) : b.sub_status === 'trial' ? <div className="notice">Essai gratuit jusqu'au {fmtTs(b.trial_ends_at)} (5 membres, 1 projet).</div>
-          : b.sub_status === 'free' ? <div className="notice">Offre actuelle : <b>Gratuit</b>, sans limite de durée (5 membres, 3 projets actifs). Passez à une offre payante pour aller au-delà.</div>
+        ) : b.sub_status === 'trial' ? <div className="notice">Essai gratuit jusqu'au {fmtTs(b.trial_ends_at)} (3 membres, 2 projets).</div>
+          : b.sub_status === 'free' ? <div className="notice">Offre actuelle : <b>Gratuit</b>, sans limite de durée (3 membres, 2 projets actifs). Passez à une offre payante pour aller au-delà.</div>
           : (
             <div className="notice stack" style={{ gap: 8 }}>
               <span>Offre active : <b>{currentLabel}</b> ({b.billing_cycle}).{' '}
@@ -116,12 +116,12 @@ export function BillingPage() {
             ) : (
               <>
                 <p className="muted" style={{ margin: 0 }}>Sans engagement : la résiliation prend effet à la fin de la période payée{b.period_end ? `, le ${fmtTs(b.period_end)}` : ''}.
-                  Vous gardez un accès complet jusque-là, puis l'organisation revient sur l'offre Gratuit (5 membres, 3 projets actifs), sans perdre de données.</p>
+                  Vous gardez un accès complet jusque-là, puis l'organisation revient sur l'offre Gratuit (3 membres, 2 projets actifs), sans perdre de données.</p>
                 <div><Button danger onClick={async () => {
                   const ok = await confirm({
                     title: "Résilier l'abonnement ?",
                     message: <>Votre offre {currentLabel} reste active jusqu'au <b>{b.period_end ? fmtTs(b.period_end) : 'terme de la période payée'}</b>, sans frais
-                      ni remboursement de la période en cours. Ensuite, l'organisation revient sur l'offre Gratuit : toutes les données sont conservées, mais au-delà de 5 membres et 3 projets actifs, vous ne pourrez plus en ajouter.
+                      ni remboursement de la période en cours. Ensuite, l'organisation revient sur l'offre Gratuit : toutes les données sont conservées, mais au-delà de 3 membres et 2 projets actifs, vous ne pourrez plus en ajouter.
                       Vous pourrez annuler la résiliation jusqu'à cette date.</>,
                     confirmLabel: 'Résilier', cancelLabel: 'Garder mon abonnement', danger: true,
                   });

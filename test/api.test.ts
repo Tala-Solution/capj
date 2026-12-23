@@ -369,13 +369,13 @@ test('Caps et backlog : cap en cours, backlog sans date, sortie du cap, clôture
 });
 
 test('Projets : limite de l\'offre Gratuit, archivage, duplication sans tickets, corbeille', async () => {
-  // Offre Gratuit : 3 projets actifs. On complète jusqu'à la limite, le suivant est refusé.
+  // Offre Gratuit : 2 projets actifs. On complète jusqu'à la limite, le suivant est refusé.
   const extra: number[] = [];
   for (;;) {
     const r = await admin.call('POST', '/api/projects', { name: `Projet ${extra.length + 2}`, target_date: '2027-06-01' });
     if (r.status !== 200) { assert.equal(r.status, 402); assert.equal(r.data.code, 'PLAN_LIMIT'); break; }
     extra.push(r.data.id);
-    assert.ok(extra.length <= 2, 'Gratuit = 3 projets actifs');
+    assert.ok(extra.length <= 1, 'Gratuit = 2 projets actifs');
   }
   assert.equal((await admin.call('POST', '/api/org/billing/subscribe', { plan: 'demarrage', cycle: 'mensuel', card: '4242424242424242' })).data.code, 'FREE_PLAN', 'Gratuit ne se paie pas');
   const sub = await admin.call('POST', '/api/org/billing/subscribe', { plan: 'equipe', cycle: 'annuel', card: '4242 4242 4242 4242' });
@@ -384,7 +384,7 @@ test('Projets : limite de l\'offre Gratuit, archivage, duplication sans tickets,
   const billing = (await admin.call('GET', '/api/org/billing')).data;
   assert.equal(billing.invoices[0].amount_ht, 290, '2 mois offerts en annuel (Équipe 29 € × 10)');
   assert.deepEqual(billing.plans.map((x: Json) => [x.key, x.price, x.members, x.projects]),
-    [['demarrage', 0, 5, 3], ['equipe', 29, 15, null], ['illimite', 79, null, null]]);
+    [['demarrage', 0, 3, 2], ['equipe', 29, 15, null], ['illimite', 79, null, null]]);
   assert.equal((await admin.call('POST', '/api/org/billing/subscribe', { plan: 'structure', card: '4242424242424242' })).status, 400, 'offre Structure retirée de la vente');
   const inv = await admin.call('GET', `/api/org/invoices/${billing.invoices[0].id}`);
   assert.ok(String(inv.data).includes('Facture'));
@@ -477,9 +477,9 @@ test('Fin d\'abonnement : retour à l\'offre Gratuit, sans lecture seule ni supp
 test('Limite de membres de l\'offre : invitation bloquée avec message', async () => {
   const c = await signupVerified('Paul', 'paul@agence.fr');
   await c.call('POST', '/api/orgs', { name: 'Agence' });
-  for (let i = 1; i <= 4; i++) assert.equal((await c.call('POST', '/api/org/invitations', { email: `m${i}@agence.fr`, role: 'collaborateur' })).status, 200);
-  const r = await c.call('POST', '/api/org/invitations', { email: 'm5@agence.fr', role: 'collaborateur' });
-  assert.equal(r.status, 402); assert.match(r.data.error, /5 membres/);
+  for (let i = 1; i <= 2; i++) assert.equal((await c.call('POST', '/api/org/invitations', { email: `m${i}@agence.fr`, role: 'collaborateur' })).status, 200);
+  const r = await c.call('POST', '/api/org/invitations', { email: 'm3@agence.fr', role: 'collaborateur' });
+  assert.equal(r.status, 402); assert.match(r.data.error, /3 membres/);
 });
 
 test('Sécurité : mot de passe oublié (usage unique), limitation des tentatives, CSRF', async () => {

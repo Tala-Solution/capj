@@ -5,8 +5,8 @@ import type { Cycle, PlanKey } from './types.ts';
 export interface Plan { label: string; members: number; projects: number; price: number }
 // Grille du 23 décembre 2026 : offre Gratuit (sans limite de durée), Équipe et Illimité (prix HT par mois).
 export const PLANS: Record<PlanKey, Plan> = {
-  essai:     { label: 'Gratuit',   members: 5,        projects: 3,        price: 0 },  // ancienne offre, convertie en Gratuit
-  demarrage: { label: 'Gratuit',   members: 5,        projects: 3,        price: 0 },
+  essai:     { label: 'Gratuit',   members: 3,        projects: 2,        price: 0 },  // ancienne offre, convertie en Gratuit
+  demarrage: { label: 'Gratuit',   members: 3,        projects: 2,        price: 0 },
   equipe:    { label: 'Équipe',    members: 15,       projects: Infinity, price: 29 },
   structure: { label: 'Structure', members: 30,       projects: Infinity, price: 29 },  // retirée de la vente le 23 décembre 2026
   illimite:  { label: 'Illimité',  members: Infinity, projects: Infinity, price: 79 },

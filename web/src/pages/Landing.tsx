@@ -21,8 +21,8 @@ const FAQ = [
   ['Que faut-il pour connecter Claude ?', 'Un compte Claude et un compte CapJ. Le connecteur MCP fonctionne sur claude.ai, dans l\'application de bureau et avec Claude Code. L\'offre gratuite de Claude suffit, avec un seul connecteur personnalisé. Dans une offre Claude Team ou Enterprise, un propriétaire doit d\'abord ajouter le connecteur pour l\'organisation.'],
   ['Que faut-il pour connecter ChatGPT ?', 'ChatGPT sur le web et un compte CapJ. Pour créer et modifier des tickets, OpenAI demande une offre Business, Enterprise ou Edu, où un administrateur ajoute le connecteur. Avec ChatGPT Pro, l\'accès est limité à la lecture.'],
   ['Que peuvent faire Claude et ChatGPT dans mes projets ?', 'Lire vos projets, puis créer, modifier, déplacer, commenter et supprimer des tickets, avec les mêmes droits que vous. Chacun connecte son propre compte. Les contenus lus sont transmis à l\'éditeur de l\'assistant : Anthropic pour Claude, OpenAI pour ChatGPT. Vous coupez l\'accès à tout moment dans « Mon profil ».'],
-  ['L\'offre Gratuit est-elle limitée dans le temps ?', 'Non : sans carte bancaire et sans limite de durée, jusqu\'à 5 membres et 3 projets actifs. Passez à une offre payante quand votre équipe grandit.'],
-  ['Que se passe-t-il si je résilie ?', 'À la fin de la période payée, votre organisation revient sur l\'offre Gratuit. Rien n\'est supprimé ; au-delà de 5 membres et 3 projets actifs, vous ne pouvez simplement plus en ajouter.'],
+  ['L\'offre Gratuit est-elle limitée dans le temps ?', 'Non : sans carte bancaire et sans limite de durée, jusqu\'à 3 membres et 2 projets actifs. Passez à une offre payante quand votre équipe grandit.'],
+  ['Que se passe-t-il si je résilie ?', 'À la fin de la période payée, votre organisation revient sur l\'offre Gratuit. Rien n\'est supprimé ; au-delà de 3 membres et 2 projets actifs, vous ne pouvez simplement plus en ajouter.'],
   ['Des freelances peuvent-ils participer ?', 'Oui : invitez-les par e-mail comme collaborateurs. Ils comptent dans le nombre de membres de votre offre.'],
 ];
 

@@ -27,13 +27,13 @@ export const PAGES: PagePublique[] = [
   {
     path: '/logiciel-gestion-projet', nom: 'Logiciel de gestion de projet', groupe: 'produit', maj: '2026-12-23',
     title: 'Logiciel de gestion de projet par date de livraison | CapJ',
-    description: 'Un logiciel de gestion de projet en français qui part de la date de livraison : compte à rebours, tableau, alerte de retard. Gratuit jusqu\'à 5 membres.',
+    description: 'Un logiciel de gestion de projet en français qui part de la date de livraison : compte à rebours, tableau, alerte de retard. Gratuit jusqu\'à 3 membres.',
     resume: 'comment CapJ organise un projet autour de sa date de livraison, ce qu\'il prend en charge, comparaison avec un tableur et cas où il ne convient pas.',
   },
   {
     path: '/tableau-kanban-en-ligne', nom: 'Tableau Kanban en ligne', groupe: 'produit', maj: '2026-12-23',
     title: 'Tableau Kanban en ligne, gratuit et en français | CapJ',
-    description: 'Créez un tableau Kanban en ligne avec une date à tenir : colonnes, limites « en cours », réserve et temps réel. Gratuit jusqu\'à 5 membres, sans carte.',
+    description: 'Créez un tableau Kanban en ligne avec une date à tenir : colonnes, limites « en cours », réserve et temps réel. Gratuit jusqu\'à 3 membres, sans carte.',
     resume: 'le tableau Kanban de CapJ, ses colonnes, ses limites « en cours » et un exemple.',
   },
   {
@@ -45,7 +45,7 @@ export const PAGES: PagePublique[] = [
   {
     path: '/tarifs', nom: 'Tarifs', groupe: 'produit', maj: '2026-12-23',
     title: 'Tarifs CapJ : gratuit, puis un prix par équipe dès 29 €',
-    description: 'Gratuit jusqu\'à 5 membres, puis 29 ou 79 € HT par mois pour toute l\'équipe. Sans engagement, 2 mois offerts en annuel. Le détail des trois offres.',
+    description: 'Gratuit jusqu\'à 3 membres, puis 29 ou 79 € HT par mois pour toute l\'équipe. Sans engagement, 2 mois offerts en annuel. Le détail des trois offres.',
     resume: 'les trois offres (Gratuit, Équipe, Illimité), leurs limites, la comparaison avec un prix par utilisateur et les conditions de résiliation.',
   },
   {
