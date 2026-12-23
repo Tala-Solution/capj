@@ -59,7 +59,7 @@ export function CalculJoursOuvres() {
   return (
     <PageContenu path="/calcul-jours-ouvres" titre="Calcul des jours ouvrés entre deux dates"
       intro="Combien de jours reste-t-il vraiment pour travailler ? Le calcul retire les week-ends et les jours fériés français. Gratuit et sans compte."
-      voirAussi={['/retroplanning', '/kpi-gestion-de-projet', '/retard-projet', '/logiciel-gestion-projet-pme']}>
+      voirAussi={['/retroplanning', '/kpi-gestion-de-projet', '/retard-projet', '/logiciel-gestion-projet']}>
       <Calculateur />
       <h2>Jours ouvrés, ouvrables, calendaires : la différence</h2>
       <ul>
@@ -100,7 +100,7 @@ export function Retroplanning() {
     <PageContenu path="/retroplanning" titre="Rétroplanning : la méthode et un modèle Excel gratuit"
       intro="Un rétroplanning part de la date de livraison et remonte jusqu'à aujourd'hui. Il répond à une question : quand faut-il commencer ?"
       actions={<><a href="/modeles/retroplanning.xlsx" download className="v-btn v-btn-violet">Télécharger le modèle Excel<Arrow /></a><Commencer2 /></>}
-      voirAussi={['/calcul-jours-ouvres', '/journal-des-decisions', '/retard-projet', '/tableau-kanban-en-ligne', '/logiciel-gestion-projet-pme']}>
+      voirAussi={['/calcul-jours-ouvres', '/journal-des-decisions', '/retard-projet', '/tableau-kanban-en-ligne', '/logiciel-gestion-projet']}>
       <h2>Faire un rétroplanning en cinq étapes</h2>
       <ol>
         <li><b>Fixez la date qui ne bouge pas.</b> Un salon, une ouverture, une date promise au client.</li>
@@ -137,7 +137,7 @@ export function JournalDecisions() {
     <PageContenu path="/journal-des-decisions" titre="Journal des décisions : quoi noter, et un modèle Excel gratuit"
       intro="« Pourquoi avait-on choisi ça ? » Un journal des décisions répond en une ligne, même six mois plus tard."
       actions={<><a href="/modeles/journal-des-decisions.xlsx" download className="v-btn v-btn-violet">Télécharger le modèle Excel<Arrow /></a><Link href="/inscription" className="v-btn v-btn-contour">Tenir le journal dans CapJ</Link></>}
-      voirAussi={['/retroplanning', '/retard-projet', '/gestion-projet-claude', '/logiciel-gestion-projet-pme']}>
+      voirAussi={['/retroplanning', '/retard-projet', '/gestion-projet-claude', '/logiciel-gestion-projet']}>
       <h2>Les cinq informations à noter</h2>
       <Tableau legende="Une ligne par décision" entetes={['Information', 'Pourquoi']} lignes={[
         ['La date', 'Pour savoir quelle décision remplace l\'autre'],
@@ -239,7 +239,7 @@ export function KpiProjet() {
   return (
     <PageContenu path="/kpi-gestion-de-projet" titre="KPI de gestion de projet : six indicateurs utiles et leur calcul"
       intro="Un petit projet n'a pas besoin d'un tableau de bord de vingt chiffres. Ces six indicateurs disent s'il tiendra sa date, et pourquoi."
-      voirAussi={['/retard-projet', '/calcul-jours-ouvres', '/retroplanning', '/tableau-kanban-en-ligne', '/logiciel-gestion-projet-pme']}>
+      voirAussi={['/retard-projet', '/calcul-jours-ouvres', '/retroplanning', '/tableau-kanban-en-ligne', '/logiciel-gestion-projet']}>
       <h2>Les six indicateurs et leur formule</h2>
       <Tableau legende="Indicateurs de suivi d'un projet" entetes={['Indicateur', 'Formule', 'Ce qu\'il révèle']} lignes={[
         ['Avancement', 'Tâches finies ÷ tâches totales', 'À comparer à la part du temps écoulé'],

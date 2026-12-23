@@ -12,7 +12,7 @@ type Rubrique = 'produit' | 'outils';
 const MENUS: { id: Rubrique; titre: string; liens: Entree[] }[] = [
   {
     id: 'produit', titre: 'Produit', liens: [
-      { href: '/logiciel-gestion-projet-pme', nom: 'Logiciel de gestion de projet', texte: 'Centré sur la date de livraison', icone: <><path d="M6 21V4" /><path d="M6 5h12l-3 4 3 4H6" /></> },
+      { href: '/logiciel-gestion-projet', nom: 'Logiciel de gestion de projet', texte: 'Centré sur la date de livraison', icone: <><path d="M6 21V4" /><path d="M6 5h12l-3 4 3 4H6" /></> },
       { href: '/tableau-kanban-en-ligne', nom: 'Tableau Kanban en ligne', texte: 'Colonnes, limites et temps réel', icone: <><rect x="4" y="4" width="4" height="16" rx="1.5" /><rect x="10" y="4" width="4" height="10" rx="1.5" /><rect x="16" y="4" width="4" height="13" rx="1.5" /></> },
       { href: '/gestion-projet-claude', nom: 'Gérer ses projets avec Claude', texte: 'Vos tickets depuis une conversation', nouveau: true, icone: <><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6l-5 4v-4H6a2 2 0 0 1-2-2z" /><path d="M8.5 10h7" /></> },
       { href: '/#semaine', nom: 'Comment ça marche', texte: 'Une semaine avec CapJ', icone: <><circle cx="12" cy="12" r="8" /><path d="M10.5 9l4.5 3-4.5 3z" /></> },

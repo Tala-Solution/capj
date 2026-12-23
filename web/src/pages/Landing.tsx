@@ -135,7 +135,7 @@ export function Landing() {
             </li>
           ))}
         </ol>
-        <p className="v-texte-p v-centre">Pour aller plus loin : <Link href="/tableau-kanban-en-ligne" className="v-souligne">le tableau Kanban de CapJ</Link> et <Link href="/logiciel-gestion-projet-pme" className="v-souligne">comment CapJ part de la date de livraison</Link>.</p>
+        <p className="v-texte-p v-centre">Pour aller plus loin : <Link href="/tableau-kanban-en-ligne" className="v-souligne">le tableau Kanban de CapJ</Link> et <Link href="/logiciel-gestion-projet" className="v-souligne">comment CapJ part de la date de livraison</Link>.</p>
       </section>
 
       <section id="tarifs" className="v-gris">

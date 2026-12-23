@@ -123,11 +123,20 @@ function pageFor(root: string, req: IncomingMessage, pathname: string): { file: 
   return { file: path.join(root, 'index.html'), status: connue ? 200 : 404, headers: { ...headers, 'X-Robots-Tag': 'noindex' } };
 }
 
+// Pages publiques qui ont changé d'adresse : redirection définitive, pour les liens et les moteurs de recherche.
+const DEPLACEES: Record<string, string> = { '/logiciel-gestion-projet-pme': '/logiciel-gestion-projet' };
+
 export function serveStatic(root: string, req: IncomingMessage, res: ServerResponse, pathname: string): void {
   // Une seule adresse par page : « /tarifs/ » renvoie vers « /tarifs » (jamais vers « //autre-site »).
   if (/^\/[^/].*\/$/.test(pathname)) {
     const search = new URL(req.url ?? '/', 'http://local').search;
     res.writeHead(301, { Location: pathname.replace(/\/+$/, '') + search, ...SECURITY_HEADERS });
+    res.end();
+    return;
+  }
+  const nouvelle = DEPLACEES[pathname];
+  if (nouvelle) {
+    res.writeHead(301, { Location: nouvelle + new URL(req.url ?? '/', 'http://local').search, ...SECURITY_HEADERS });
     res.end();
     return;
   }

@@ -24,7 +24,7 @@ const PUBLIC = ['/connexion', '/inscription', '/mot-de-passe-oublie', '/reinitia
 // Pages de contenu : les mêmes pour tous, connecté ou non, sans redirection ni attente de la session.
 // Chacune a son titre et sa description dans seo.ts.
 const CONTENU: Record<string, ComponentType> = {
-  '/logiciel-gestion-projet-pme': LogicielGestionProjet,
+  '/logiciel-gestion-projet': LogicielGestionProjet,
   '/tableau-kanban-en-ligne': TableauKanban,
   '/gestion-projet-claude': GestionProjetClaude,
   '/tarifs': Tarifs,

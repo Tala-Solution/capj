@@ -854,6 +854,8 @@ test('Pages publiques : HTML préparé, écrans de l\'application non indexés, 
     assert.equal((await get('/pages/tarifs.html')).noindex, true);
     const barre = await get('/tarifs/?a=1');
     assert.deepEqual([barre.status, barre.location], [301, '/tarifs?a=1']);
+    const deplacee = await get('/logiciel-gestion-projet-pme?a=1');
+    assert.deepEqual([deplacee.status, deplacee.location], [301, '/logiciel-gestion-projet?a=1']);
     assert.notEqual((await get('//exemple.fr/')).status, 301);
   } finally {
     await new Promise<void>((r) => { site.server.closeAllConnections(); site.server.close(() => r()); });

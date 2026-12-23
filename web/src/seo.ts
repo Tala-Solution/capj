@@ -25,7 +25,7 @@ export const PAGES: PagePublique[] = [
     resume: 'présentation de CapJ, l\'outil de gestion de projet qui met la date de livraison au premier plan.',
   },
   {
-    path: '/logiciel-gestion-projet-pme', nom: 'Logiciel de gestion de projet', groupe: 'produit', maj: '2026-12-23',
+    path: '/logiciel-gestion-projet', nom: 'Logiciel de gestion de projet', groupe: 'produit', maj: '2026-12-23',
     title: 'Logiciel de gestion de projet par date de livraison | CapJ',
     description: 'Un logiciel de gestion de projet en français qui part de la date de livraison : compte à rebours, tableau, alerte de retard. Gratuit jusqu\'à 5 membres.',
     resume: 'comment CapJ organise un projet autour de sa date de livraison, ce qu\'il prend en charge, comparaison avec un tableur et cas où il ne convient pas.',

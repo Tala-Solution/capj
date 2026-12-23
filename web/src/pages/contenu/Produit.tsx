@@ -7,7 +7,7 @@ import { ACopier, Commencer, CONTACT, PageContenu, Questions, Tableau } from './
 
 export function LogicielGestionProjet() {
   return (
-    <PageContenu path="/logiciel-gestion-projet-pme" titre="Le logiciel de gestion de projet qui part de la date de livraison"
+    <PageContenu path="/logiciel-gestion-projet" titre="Le logiciel de gestion de projet qui part de la date de livraison"
       intro="Vous fixez la date, CapJ la garde sous les yeux de tous. Le compte à rebours, le tableau et la courbe d'avancement répondent à une seule question : est-ce que la date tient ?"
       actions={<><Commencer /><Link href="/tarifs" className="v-btn v-btn-contour">Voir les tarifs</Link></>}
       voirAussi={['/tableau-kanban-en-ligne', '/gestion-projet-claude', '/tarifs', '/retroplanning', '/kpi-gestion-de-projet']}>
@@ -52,8 +52,8 @@ export function TableauKanban() {
   return (
     <PageContenu path="/tableau-kanban-en-ligne" titre="Un tableau Kanban en ligne qui n'oublie pas la date"
       intro="Des colonnes, des cartes que l'on glisse, et le nombre de jours qui restent. Le tableau CapJ est en français et gratuit jusqu'à 5 membres."
-      actions={<><Commencer /><Link href="/logiciel-gestion-projet-pme" className="v-btn v-btn-contour">Découvrir le logiciel</Link></>}
-      voirAussi={['/logiciel-gestion-projet-pme', '/gestion-projet-claude', '/kpi-gestion-de-projet', '/retard-projet', '/tarifs']}>
+      actions={<><Commencer /><Link href="/logiciel-gestion-projet" className="v-btn v-btn-contour">Découvrir le logiciel</Link></>}
+      voirAussi={['/logiciel-gestion-projet', '/gestion-projet-claude', '/kpi-gestion-de-projet', '/retard-projet', '/tarifs']}>
       <h2>Qu'est-ce qu'un tableau Kanban ?</h2>
       <p>Un tableau Kanban montre le travail sous forme de cartes rangées dans des colonnes, une par étape. Une carte avance de gauche à droite, de « À faire » à « Fait ». D'un coup d'œil, chacun voit ce qui est en cours, ce qui attend et ce qui bloque.</p>
       <p>La méthode repose sur une règle simple : limiter le nombre de tâches commencées en même temps. Finir une tâche fait avancer le projet, en commencer une de plus le ralentit souvent.</p>
@@ -91,7 +91,7 @@ export function GestionProjetClaude() {
     <PageContenu path="/gestion-projet-claude" titre="Gérez votre projet en parlant à Claude"
       intro="CapJ se connecte à Claude, l'assistant d'Anthropic, par un connecteur MCP. Vous demandez, les tickets se créent et avancent sur votre tableau."
       actions={<><Commencer /><Link href="/#claude" className="v-btn v-btn-contour">Voir la démonstration</Link></>}
-      voirAussi={['/tableau-kanban-en-ligne', '/logiciel-gestion-projet-pme', '/journal-des-decisions', '/tarifs']}>
+      voirAussi={['/tableau-kanban-en-ligne', '/logiciel-gestion-projet', '/journal-des-decisions', '/tarifs']}>
       <h2>Qu'est-ce qu'un connecteur MCP ?</h2>
       <p>MCP (Model Context Protocol) est un protocole ouvert qui permet à un assistant comme Claude d'utiliser une application avec votre accord. Le connecteur de CapJ donne à Claude des outils précis : lire vos projets, chercher des tickets, en créer, les modifier, les commenter ou les supprimer.</p>
       <h2>Trois demandes à essayer</h2>
@@ -133,7 +133,7 @@ export function Tarifs() {
     <PageContenu path="/tarifs" titre="Tarifs : un prix par équipe, pas par personne"
       intro="Gratuit jusqu'à 5 membres, puis un forfait mensuel pour toute l'équipe. Sans engagement."
       actions={<><Commencer /><a href={CONTACT} className="v-btn v-btn-contour">Nous contacter</a></>}
-      voirAussi={['/logiciel-gestion-projet-pme', '/tableau-kanban-en-ligne', '/gestion-projet-claude', '/a-propos']}>
+      voirAussi={['/logiciel-gestion-projet', '/tableau-kanban-en-ligne', '/gestion-projet-claude', '/a-propos']}>
       <h2>Comparer les quatre offres</h2>
       <Tableau legende="Offres CapJ, prix hors taxes par organisation" entetes={['Offre', 'Par mois', 'Par an', 'Membres', 'Projets']} lignes={OFFRES.map((o) => [
         o.nom, `${o.prix} €`, o.annuel ? `${o.annuel} €` : 'Gratuit', o.membres, o.projets,
@@ -161,7 +161,7 @@ export function APropos() {
   return (
     <PageContenu path="/a-propos" titre="À propos de CapJ"
       intro="CapJ est un outil français de gestion de projet qui met la date de livraison au premier plan."
-      voirAussi={['/logiciel-gestion-projet-pme', '/tarifs', '/gestion-projet-claude']}>
+      voirAussi={['/logiciel-gestion-projet', '/tarifs', '/gestion-projet-claude']}>
       <h2>Pourquoi la date d'abord</h2>
       <p>Un projet se juge à une question : a-t-il été livré à la date promise ? CapJ affiche donc cette date en permanence, compte les jours qui restent et prévient quand le rythme ne suffit plus. L'équipe réagit tant qu'il est encore temps, sans passer deux semaines à paramétrer un outil.</p>
       <h2>Ce que fait CapJ</h2>
