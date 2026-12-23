@@ -2,7 +2,7 @@
   "name": "capj",
   "version": "0.6.0",
   "private": true,
-  "description": "CapJ – SaaS de gestion de projet agile pour petites structures (MVP)",
+  "description": "CapJ – SaaS de gestion de projet agile centré sur la date de livraison (MVP)",
   "main": "server/app.ts",
   "engines": {
     "node": ">=22.18"

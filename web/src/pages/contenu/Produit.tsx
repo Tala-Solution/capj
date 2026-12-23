@@ -7,12 +7,12 @@ import { ACopier, Commencer, CONTACT, PageContenu, Questions, Tableau } from './
 
 export function LogicielGestionProjet() {
   return (
-    <PageContenu path="/logiciel-gestion-projet-pme" titre="Le logiciel de gestion de projet simple, pour les PME qui ont une date à tenir"
-      intro="CapJ réunit le tableau des tâches, le compte à rebours et les décisions de votre projet. Votre équipe voit ce qu'il reste à faire, et si la date tient."
+    <PageContenu path="/logiciel-gestion-projet-pme" titre="Le logiciel de gestion de projet qui part de la date de livraison"
+      intro="Vous fixez la date, CapJ la garde sous les yeux de tous. Le compte à rebours, le tableau et la courbe d'avancement répondent à une seule question : est-ce que la date tient ?"
       actions={<><Commencer /><Link href="/tarifs" className="v-btn v-btn-contour">Voir les tarifs</Link></>}
       voirAussi={['/tableau-kanban-en-ligne', '/gestion-projet-claude', '/tarifs', '/retroplanning', '/kpi-gestion-de-projet']}>
-      <h2>À qui s'adresse CapJ</h2>
-      <p>Aux équipes de 2 à 30 personnes qui livrent quelque chose à une date précise : un site ou un logiciel, le lancement d'un produit, un événement, une campagne, un déménagement. Dans une petite structure, personne n'est chef de projet à plein temps. L'outil doit donc se comprendre sans formation.</p>
+      <h2>Tout part de la date de livraison</h2>
+      <p>Un site ou un logiciel, le lancement d'un produit, un événement, une campagne, un déménagement : ces projets ont tous une date à tenir. La plupart des outils commencent par la liste des tâches, et la date finit oubliée dans un coin. CapJ fait l'inverse : la date de livraison est affichée en haut du projet, et l'avancement se mesure par rapport à elle.</p>
       <h2>Ce que CapJ prend en charge</h2>
       <ul>
         <li><b>Le travail à faire :</b> un <Link href="/tableau-kanban-en-ligne">tableau Kanban</Link> avec un responsable, une taille et un domaine par ticket. Vous collez une liste, chaque ligne devient un ticket.</li>
@@ -36,7 +36,7 @@ export function LogicielGestionProjet() {
       <ul>
         <li>Vous avez besoin d'un diagramme de Gantt avec des dépendances entre les tâches.</li>
         <li>Vous devez saisir des temps passés pour facturer vos clients à l'heure.</li>
-        <li>Vous voulez des circuits de validation sur mesure pour des centaines d'utilisateurs.</li>
+        <li>Vous voulez des circuits de validation sur mesure.</li>
       </ul>
       <Questions liste={[
         ['Combien de temps faut-il pour démarrer ?', 'Une dizaine de minutes : vous créez un compte, choisissez un modèle de projet (logiciel, lancement, événement, marketing ou vierge), fixez la date et collez votre liste de tâches.'],
@@ -160,10 +160,10 @@ export function Tarifs() {
 export function APropos() {
   return (
     <PageContenu path="/a-propos" titre="À propos de CapJ"
-      intro="CapJ est un outil français de gestion de projet, fait pour les petites équipes qui ont promis une date."
+      intro="CapJ est un outil français de gestion de projet qui met la date de livraison au premier plan."
       voirAussi={['/logiciel-gestion-projet-pme', '/tarifs', '/gestion-projet-claude']}>
-      <h2>Pour qui</h2>
-      <p>Pour les équipes de 2 à 30 personnes : agences, studios, éditeurs de logiciels, associations, services d'une PME. Elles mènent quelques projets à la fois et n'ont pas envie de paramétrer un outil pendant deux semaines.</p>
+      <h2>Pourquoi la date d'abord</h2>
+      <p>Un projet se juge à une question : a-t-il été livré à la date promise ? CapJ affiche donc cette date en permanence, compte les jours qui restent et prévient quand le rythme ne suffit plus. L'équipe réagit tant qu'il est encore temps, sans passer deux semaines à paramétrer un outil.</p>
       <h2>Ce que fait CapJ</h2>
       <p>CapJ réunit un <Link href="/tableau-kanban-en-ligne">tableau de tickets</Link>, un compte à rebours, une courbe d'avancement et un journal des décisions. Il se connecte aussi à <Link href="/gestion-projet-claude">Claude</Link>. Il ne remplace ni un logiciel de facturation, ni un suivi des temps, ni un diagramme de Gantt.</p>
       <h2>Un prix public</h2>

@@ -14,7 +14,7 @@ import { MenuPublic } from './Menu';
 
 const FAQ = [
   ['Pour quels projets ?', 'Tout projet qui a une date : un logiciel ou un site, le lancement d\'un produit, un événement, une campagne, un déménagement. Chaque projet a ses propres colonnes, domaines et types de tickets.'],
-  ['CapJ remplace-t-il les gros outils de gestion de projet ?', 'Pas pour tout le monde. Si vous avez besoin de workflows sur mesure et de centaines d\'utilisateurs, ils restent faits pour vous. CapJ est fait pour les équipes de 2 à 30 personnes qui veulent livrer à l\'heure sans paramétrage.'],
+  ['CapJ remplace-t-il les gros outils de gestion de projet ?', 'Pas pour tout le monde. Si vous avez besoin de workflows sur mesure, ils restent faits pour vous. CapJ se concentre sur une chose : tenir la date de livraison, sans paramétrage.'],
   ['Puis-je résilier à tout moment ?', 'Oui. En paiement mensuel, il n\'y a aucun engagement : vous résiliez en un clic depuis la page Abonnement, sans frais. L\'abonnement reste actif jusqu\'à la fin du mois déjà payé.'],
   ['Comment fonctionne le paiement annuel ?', 'Vous payez 10 mois pour 12, d\'avance. L\'année en cours n\'est pas remboursable, mais vous gardez l\'accès jusqu\'à son terme. L\'abonnement se renouvelle automatiquement : nous vous prévenons par e-mail 45 jours avant l\'échéance, et vous pouvez vous y opposer jusqu\'à la veille, sans frais.'],
   ['Pouvons-nous récupérer nos données ?', 'Oui. Un admin peut exporter à tout moment toutes les données de son organisation.'],
@@ -50,7 +50,7 @@ export function Landing() {
         <div className="v-large v-heros-texte">
           <a href="#claude" className="v-annonce"><b>Nouveau</b>Gérez vos tickets depuis Claude<Arrow /></a>
           <h1>Une date, un tableau, <span className="v-accent">une livraison à l'heure.</span></h1>
-          <p className="v-intro">Le tableau de projet que votre équipe comprend en une minute.</p>
+          <p className="v-intro">CapJ met la date de livraison au centre du projet : chacun voit ce qu'il reste à faire, et si la date tient.</p>
           <div className="v-actions"><Essai /><a href="#semaine" className="v-btn v-btn-contour">Voir comment ça marche</a></div>
           <p className="v-note">Sans carte bancaire · Prêt en 10 minutes · En français</p>
         </div>
@@ -135,7 +135,7 @@ export function Landing() {
             </li>
           ))}
         </ol>
-        <p className="v-texte-p v-centre">Pour aller plus loin : <Link href="/tableau-kanban-en-ligne" className="v-souligne">le tableau Kanban de CapJ</Link> et <Link href="/logiciel-gestion-projet-pme" className="v-souligne">à qui convient ce logiciel de gestion de projet</Link>.</p>
+        <p className="v-texte-p v-centre">Pour aller plus loin : <Link href="/tableau-kanban-en-ligne" className="v-souligne">le tableau Kanban de CapJ</Link> et <Link href="/logiciel-gestion-projet-pme" className="v-souligne">comment CapJ part de la date de livraison</Link>.</p>
       </section>
 
       <section id="tarifs" className="v-gris">

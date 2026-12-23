@@ -21,14 +21,14 @@ export const PAGES: PagePublique[] = [
   {
     path: '/', nom: 'Accueil', groupe: 'entreprise', maj: '2026-12-23',
     title: 'CapJ : gestion de projet simple pour livrer à l\'heure',
-    description: 'Livrez à l\'heure : un tableau, un compte à rebours et un journal des décisions pour les petites équipes. Un prix par équipe, prêt en 10 minutes, en français.',
-    resume: 'présentation de CapJ, outil de gestion de projet pour les petites équipes qui ont une date à tenir.',
+    description: 'CapJ met la date de livraison au centre de votre projet : compte à rebours, tableau partagé et alerte si le rythme ne suffit plus. Prêt en 10 minutes.',
+    resume: 'présentation de CapJ, l\'outil de gestion de projet qui met la date de livraison au premier plan.',
   },
   {
-    path: '/logiciel-gestion-projet-pme', nom: 'Gestion de projet pour PME', groupe: 'produit', maj: '2026-12-23',
-    title: 'Logiciel de gestion de projet simple pour PME | CapJ',
-    description: 'Un logiciel de gestion de projet en français pour les équipes de 2 à 30 personnes : tableau, date cible, alerte de retard. Gratuit jusqu\'à 5 membres.',
-    resume: 'à qui CapJ s\'adresse, ce qu\'il prend en charge, comparaison avec un tableur et cas où il ne convient pas.',
+    path: '/logiciel-gestion-projet-pme', nom: 'Logiciel de gestion de projet', groupe: 'produit', maj: '2026-12-23',
+    title: 'Logiciel de gestion de projet par date de livraison | CapJ',
+    description: 'Un logiciel de gestion de projet en français qui part de la date de livraison : compte à rebours, tableau, alerte de retard. Gratuit jusqu\'à 5 membres.',
+    resume: 'comment CapJ organise un projet autour de sa date de livraison, ce qu\'il prend en charge, comparaison avec un tableur et cas où il ne convient pas.',
   },
   {
     path: '/tableau-kanban-en-ligne', nom: 'Tableau Kanban en ligne', groupe: 'produit', maj: '2026-12-23',
@@ -81,8 +81,8 @@ export const PAGES: PagePublique[] = [
   {
     path: '/a-propos', nom: 'À propos', groupe: 'entreprise', maj: '2026-12-23',
     title: 'À propos de CapJ, outil français de gestion de projet',
-    description: 'CapJ aide les petites équipes à tenir la date promise. Pour qui, ce que fait l\'outil, qui l\'édite (TALA, près de Montpellier) et comment nous joindre.',
-    resume: 'à qui s\'adresse CapJ, qui l\'édite et comment nous joindre.',
+    description: 'CapJ met la date de livraison au premier plan de chaque projet. Pourquoi, ce que fait l\'outil, qui l\'édite (TALA, près de Montpellier) et nous joindre.',
+    resume: 'pourquoi CapJ part de la date de livraison, qui l\'édite et comment nous joindre.',
   },
   {
     path: '/mentions-legales', nom: 'Mentions légales', groupe: 'legal', maj: '2026-12-03',

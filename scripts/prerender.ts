@@ -48,7 +48,7 @@ ${PAGES.map((p) => `  <url><loc>${adresse(p)}</loc><lastmod>${p.maj}</lastmod></
 const RUBRIQUES: [string, string][] = [['produit', 'Produit'], ['outils', 'Outils et guides gratuits'], ['entreprise', 'CapJ'], ['legal', 'Informations légales']];
 fs.writeFileSync(path.join(dist, 'llms.txt'), `# CapJ
 
-> Outil français de gestion de projet pour les équipes de 2 à 30 personnes qui ont une date à tenir : tableau Kanban, compte à rebours, courbe d'avancement, journal des décisions et connecteur MCP pour Claude (${SITE}/mcp). Gratuit jusqu'à 5 membres et 3 projets actifs, puis un prix par équipe. Édité par TALA.
+> Outil français de gestion de projet qui met la date de livraison au premier plan : compte à rebours, courbe d'avancement avec alerte de retard, tableau Kanban, journal des décisions et connecteur MCP pour Claude (${SITE}/mcp). Gratuit jusqu'à 5 membres et 3 projets actifs, puis un prix par équipe. Édité par TALA.
 
 CapJ n'est ni un outil de suivi des temps, ni un logiciel de facturation, ni un diagramme de Gantt.
 ${RUBRIQUES.map(([g, nom]) => `\n## ${nom}\n\n${PAGES.filter((p) => p.groupe === g).map((p) => `- [${p.nom}](${adresse(p)}) : ${p.resume}`).join('\n')}\n`).join('')}`);

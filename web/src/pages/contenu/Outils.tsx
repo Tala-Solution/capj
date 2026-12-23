@@ -124,7 +124,7 @@ export function Retroplanning() {
       </ul>
       <Questions liste={[
         ['Quelle différence entre planning et rétroplanning ?', 'Un planning part d\'aujourd\'hui et donne une date de fin. Un rétroplanning part de la date de fin et donne la date à laquelle il faut commencer.'],
-        ['Faut-il un diagramme de Gantt ?', 'Il est utile quand beaucoup de tâches dépendent les unes des autres. Pour une petite équipe et moins de dix étapes, un tableau de dates se lit plus vite et se corrige plus facilement.'],
+        ['Faut-il un diagramme de Gantt ?', 'Il est utile quand beaucoup de tâches dépendent les unes des autres. Pour moins de dix étapes, un tableau de dates se lit plus vite et se corrige plus facilement.'],
         ['Comment suivre le rétroplanning ensuite ?', <>Créez une étape datée par ligne, puis rattachez-y les tâches. Dans CapJ, ces étapes s'appellent des caps, et le <Link href="/tableau-kanban-en-ligne">tableau</Link> montre ce qu'il reste à faire dans chacune.</>],
       ]} />
     </PageContenu>
@@ -214,7 +214,7 @@ export function RetardProjet() {
         ['Avancer en parallèle', 'Des tâches s\'attendent sans raison.', 'Des reprises si les choix changent'],
         ['Ajouter quelqu\'un', 'Le travail est facile à séparer et il reste du temps.', 'Former la personne ralentit d\'abord l\'équipe'],
       ]} />
-      <p>Dans la plupart des petites équipes, livrer moins est la meilleure option : c'est la seule qui ne dépend ni d'une embauche, ni d'heures supplémentaires. Notez votre choix et sa raison dans le <Link href="/journal-des-decisions">journal des décisions</Link>.</p>
+      <p>Le plus souvent, livrer moins est la meilleure option : c'est la seule qui ne dépend ni d'une embauche, ni d'heures supplémentaires. Notez votre choix et sa raison dans le <Link href="/journal-des-decisions">journal des décisions</Link>.</p>
       <h2>3. Prévenir : l'e-mail type</h2>
       <p>Un bon message annonce le retard dans la première phrase, propose une solution et demande une réponse à une date précise. Avant de l'envoyer, vérifiez si votre contrat prévoit des pénalités ou un délai d'information.</p>
       <ACopier quoi="E-mail type" texte={EMAIL} />

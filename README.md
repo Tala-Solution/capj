@@ -1,6 +1,6 @@
 # CapJ – MVP
 
-SaaS de gestion de projet agile pour petites structures : **« Une date, un tableau, des décisions notées. »**
+SaaS de gestion de projet agile qui met la date de livraison au premier plan : **« Une date, un tableau, des décisions notées. »**
 Implémentation du « Cahier des charges – SaaS de gestion de projet agile » (1er décembre 2026).
 
 ## Démarrer (Windows, PostgreSQL local)
