@@ -3,9 +3,11 @@
 // la vraie capture du tableau en tête, avant / avec CapJ, une semaine en quatre écrans, tarifs compacts, FAQ.
 // Les captures (web/public/vitrine) viennent d'un projet de démonstration, sans aucune donnée réelle.
 // Message central : CapJ fait livrer à l'heure. Depuis le 6 décembre 2026 : plus d'essai, l'offre Gratuit n'a pas de limite de durée.
+// Depuis le 23 décembre 2026 : la connexion à Claude (MCP) est annoncée en tête et montrée en trois scènes animées (LandingClaude.tsx).
 import { useEffect } from 'react';
 import { Link } from '../router';
 import { Arrow } from '../ui';
+import { SectionClaude } from './LandingClaude';
 import { LegalFooter } from './Legal';
 
 // Prix validés le 6 décembre 2026 (HT, par mois, par organisation). Offre Gratuit : sans limite de durée.
@@ -21,6 +23,8 @@ const FAQ = [
   ['Puis-je résilier à tout moment ?', 'Oui. En paiement mensuel, il n\'y a aucun engagement : vous résiliez en un clic depuis la page Abonnement, sans frais. L\'abonnement reste actif jusqu\'à la fin du mois déjà payé.'],
   ['Comment fonctionne le paiement annuel ?', 'Vous payez 10 mois pour 12, d\'avance. L\'année en cours n\'est pas remboursable, mais vous gardez l\'accès jusqu\'à son terme. L\'abonnement se renouvelle automatiquement : nous vous prévenons par e-mail 45 jours avant l\'échéance, et vous pouvez vous y opposer jusqu\'à la veille, sans frais.'],
   ['Pouvons-nous récupérer nos données ?', 'Oui. Un admin peut exporter à tout moment toutes les données de son organisation.'],
+  ['Que faut-il pour connecter Claude ?', 'Un compte Claude et un compte CapJ. Le connecteur MCP fonctionne sur claude.ai, dans l\'application de bureau et avec Claude Code. L\'offre gratuite de Claude suffit, avec un seul connecteur personnalisé. Dans une offre Claude Team ou Enterprise, un propriétaire doit d\'abord ajouter le connecteur pour l\'organisation.'],
+  ['Que peut faire Claude dans mes projets ?', 'Lire vos projets, puis créer, modifier, déplacer, commenter et supprimer des tickets, avec les mêmes droits que vous. Chacun connecte son propre compte. Les contenus que Claude lit sont transmis à Anthropic, son éditeur. Vous coupez l\'accès à tout moment dans « Mon profil ».'],
   ['L\'offre Gratuit est-elle limitée dans le temps ?', 'Non : sans carte bancaire et sans limite de durée, jusqu\'à 5 membres et 3 projets actifs. Passez à une offre payante quand votre équipe grandit.'],
   ['Que se passe-t-il si je résilie ?', 'À la fin de la période payée, votre organisation revient sur l\'offre Gratuit. Rien n\'est supprimé ; au-delà de 5 membres et 3 projets actifs, vous ne pouvez simplement plus en ajouter.'],
   ['Des freelances peuvent-ils participer ?', 'Oui : invitez-les par e-mail comme collaborateurs. Ils comptent dans le nombre de membres de votre offre.'],
@@ -48,7 +52,7 @@ export function Landing() {
       <header className="v-barre"><div className="v-entete v-large">
         <Link href="/" className="v-marque"><img src="/logo.svg" alt="" />CapJ</Link>
         <nav aria-label="Navigation principale" className="v-nav">
-          <a href="#semaine">Comment ça marche</a><a href="#tarifs">Tarifs</a><a href="#questions">Questions</a>
+          <a href="#claude">Avec Claude</a><a href="#semaine">Comment ça marche</a><a href="#tarifs">Tarifs</a><a href="#questions">Questions</a>
         </nav>
         <span className="spacer" />
         <Link href="/connexion" className="v-lien">Se connecter</Link>
@@ -58,6 +62,7 @@ export function Landing() {
       {/* Héros : un titre, une ligne, et la vraie capture du tableau, annotée */}
       <section id="contenu" className="v-heros">
         <div className="v-large v-heros-texte">
+          <a href="#claude" className="v-annonce"><b>Nouveau</b>Gérez vos tickets depuis Claude<Arrow /></a>
           <h1>Une date, un tableau, <span className="v-accent">une livraison à l'heure.</span></h1>
           <p className="v-intro">Le tableau de projet que votre équipe comprend en une minute.</p>
           <div className="v-actions"><Essai /><a href="#semaine" className="v-btn v-btn-contour">Voir comment ça marche</a></div>
@@ -97,6 +102,8 @@ export function Landing() {
           <li><b>1 prix</b><span>par équipe, pas par personne</span></li>
         </ul>
       </section>
+
+      <SectionClaude />
 
       {/* Avant / avec CapJ : l'illustration fait le discours */}
       <section className="v-gris">
