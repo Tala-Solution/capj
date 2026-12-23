@@ -54,6 +54,7 @@ Paiement de démonstration : carte `4242 4242 4242 4242` (acceptée), `4000 0000
 | Temps réel (< 2 s) et indicateur de présence | ✅ (SSE) |
 | E-mails : invitation, ticket assigné, résumé quotidien, préférences par utilisateur | ✅ (SMTP Hostinger, sinon simulés) |
 | Abonnement : Gratuit, Équipe 19 €, Structure 29 €, Illimité 59 € ; annuel = 2 mois offerts, factures | ✅ (paiement simulé ou Stripe) |
+| Connecteur Claude (MCP) : gérer les tickets depuis Claude, connexion et révocation par utilisateur | ✅ |
 | Filtres mémorisés, annulation 5 s (déplacement, suppression), thèmes clair (par défaut) / sombre / auto | ✅ |
 | Retours utilisateurs (« Donner mon avis ») avec vue équipe produit | ✅ |
 | RGPD : export JSON de l'organisation, suppression définitive, corbeille projets 30 jours | ✅ |
@@ -77,6 +78,23 @@ Reste à faire avant la vente : paiement Stripe (Checkout, webhooks, TVA, factur
 - Le **collaborateur peut créer des projets**, conformément au tableau des droits.
 - Mots de passe hachés en **scrypt** (intégré à Node, équivalent à bcrypt/Argon2) : pas de dépendance supplémentaire.
 
+## Connecteur Claude (MCP)
+
+CapJ expose un serveur MCP sur `APP_URL/mcp` (en production : `https://capj.fr/mcp`). Dans Claude : **Paramètres › Connecteurs › Ajouter un connecteur personnalisé**, coller cette adresse, puis se connecter avec son compte CapJ et autoriser l'accès.
+Avec Claude Code : `claude mcp add --transport http capj https://capj.fr/mcp`.
+
+| Outil | Rôle |
+|---|---|
+| `lister_projets`, `consulter_projet` | Projets, colonnes, caps, membres, types, domaines, avancement |
+| `chercher_tickets`, `lire_ticket` | Recherche filtrée ; détail, commentaires, historique |
+| `creer_tickets`, `modifier_ticket` | Création (jusqu'à 50) ; modification, déplacement, assignation |
+| `commenter_ticket`, `supprimer_ticket` | Commentaire ; suppression |
+
+- Claude agit au nom de l'utilisateur : les outils passent par les routes de l'API, donc mêmes droits, historique, e-mails et temps réel.
+- Chaque utilisateur voit et coupe ses connexions dans **Mon profil**. Jeton d'accès : 1 heure ; renouvellement : 60 jours sans utilisation. Réinitialiser son mot de passe coupe toutes les connexions.
+- Seules les applications Claude (claude.ai et Claude Code) peuvent se connecter : voir `HOSTED_CALLBACKS` dans `server/oauth.ts`.
+- `APP_URL` doit être l'adresse publique exacte : elle sert à la découverte OAuth. claude.ai exige une adresse HTTPS publique ; en local, tester avec Claude Code.
+
 ## Structure
 
 Tout le projet est en **TypeScript**. Le serveur n'a pas d'étape de compilation : Node exécute les fichiers `.ts` directement ; `npm run typecheck` vérifie les types.
@@ -85,6 +103,8 @@ Tout le projet est en **TypeScript**. Le serveur n'a pas d'étape de compilation
 server/app.ts      API REST, droits, temps réel (SSE) ; sert l'interface compilée
 server/db.ts       accès PostgreSQL (requêtes, transactions, migrations)
 server/domain.ts   offres, modèles, jours ouvrés et fériés, courbe d'avancement
+server/mcp.ts      connecteur Claude (MCP) : outils de gestion des tickets, sur /mcp
+server/oauth.ts    autorisation OAuth du connecteur (jetons, connexions)
 server/http.ts     routeur, cookies, en-têtes de sécurité, fichiers statiques
 server/mailer.ts   envoi des e-mails (SMTP)
 server/types.ts    types des tables et du contexte d'une requête

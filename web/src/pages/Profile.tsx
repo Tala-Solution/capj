@@ -2,6 +2,7 @@
 import { api } from '../api';
 import { Layout } from '../Layout';
 import { useSession } from '../session';
+import { ConnectorCard } from './Connector';
 import { Button, checked, Field, Form, useToast, val } from '../ui';
 
 export function ProfilePage() {
@@ -32,6 +33,7 @@ export function ProfilePage() {
             <Button type="submit" primary>Enregistrer</Button>
           </Form>
         </div>
+        <ConnectorCard />
         <div className="card">
           <h2>Mot de passe</h2>
           <Form onSubmit={async (f) => {

@@ -6,7 +6,7 @@ import { useSession } from '../session';
 import type { ProjectSummary } from '../types';
 import { Button, Field, Form, Loading, Pastille, useLoad, useToast, val } from '../ui';
 
-function AuthShell({ title, children }: { title: string; children: ReactNode }) {
+export function AuthShell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main id="main" className="auth">
       <div className="brand"><img src="/logo.svg" alt="" />CapJ</div>

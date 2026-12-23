@@ -89,4 +89,7 @@ export interface Billing {
   invoices: { id: number; number: string; plan: string; cycle: string; amount_ht: number; created_at: string; pdf_url: string | null }[];
 }
 
+// Connexions entre Claude et le compte de l'utilisateur (page Profil) ; dates en millisecondes.
+export interface Connectors { url: string; connectors: { id: number; client_name: string; created_at: number; last_used_at: number | null }[] }
+
 export interface Mail { id: number; to_email: string; subject: string; body: string; created_at: string; status: 'simulé' | 'en cours' | 'envoyé' | 'échec'; error: string | null }

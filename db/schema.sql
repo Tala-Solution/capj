@@ -293,3 +293,29 @@ ALTER TABLE caps ADD COLUMN IF NOT EXISTS next_shift_days INTEGER;      -- jours
 ALTER TABLE caps ADD COLUMN IF NOT EXISTS next_shift_cap_id INTEGER;
 -- Clôture anticipée : la date du cap devient le jour de clôture ; la date cible prévue est gardée pour le bilan.
 ALTER TABLE caps ADD COLUMN IF NOT EXISTS planned_target_date DATE;
+
+-- Connecteur Claude (MCP, voir server/oauth.ts) : autorisations données par un utilisateur à une application Claude.
+-- Codes et jetons ne sont gardés que sous forme d'empreinte SHA-256. Horodatages en millisecondes.
+CREATE TABLE IF NOT EXISTS oauth_codes (
+  code_hash TEXT PRIMARY KEY,                    -- code à usage unique, échangé contre des jetons
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client_id TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  code_challenge TEXT NOT NULL,
+  expires_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_grants (
+  id SERIAL PRIMARY KEY,                         -- une ligne par connexion ; la supprimer coupe l'accès
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client_id TEXT NOT NULL,
+  client_name TEXT NOT NULL,
+  access_hash TEXT NOT NULL UNIQUE,
+  access_expires_at BIGINT NOT NULL,
+  refresh_hash TEXT NOT NULL UNIQUE,
+  refresh_expires_at BIGINT NOT NULL,
+  previous_refresh_hash TEXT,                    -- jeton remplacé : s'il resservait, la connexion serait coupée
+  created_at BIGINT NOT NULL,
+  last_used_at BIGINT
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_grants_user ON oauth_grants(user_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_grants_previous ON oauth_grants(previous_refresh_hash);

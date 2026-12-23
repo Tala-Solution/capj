@@ -685,3 +685,146 @@ test('Logo : recherche sur le site (candidats, contrôle du type, adresses inter
   const r = await admin.call('POST', '/api/org/logo/lookup', { url: 'http://127.0.0.1:3000' });
   assert.equal(r.status, 422); assert.match(r.data.error, /non autorisée/);
 });
+
+// ---------- Connecteur Claude (MCP) ----------
+const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
+const VERIFIER = 'v'.repeat(43);
+const form = (path: string, fields: Record<string, string>) => fetch(base + path, { method: 'POST', body: new URLSearchParams(fields) })
+  .then(async (r) => ({ status: r.status, data: await r.json() as Json }));
+async function register(redirect = CALLBACK): Promise<string> {
+  const r = await fetch(`${base}/api/oauth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Claude', redirect_uris: [redirect] }) });
+  assert.equal(r.status, 201);
+  return (await r.json() as Json).client_id;
+}
+async function authRequest(clientId: string, redirect = CALLBACK) {
+  const { createHash } = await import('node:crypto');
+  return { client_id: clientId, redirect_uri: redirect, response_type: 'code', state: 'abc', code_challenge_method: 'S256', code_challenge: createHash('sha256').update(VERIFIER).digest('base64url') };
+}
+async function connect(c: Client): Promise<{ access: string; refresh: string; clientId: string; code: string }> {
+  const clientId = await register();
+  const r = await c.call('POST', '/api/oauth/authorize', { ...await authRequest(clientId), accept: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const back = new URL(r.data.redirect);
+  assert.equal(back.origin + back.pathname, CALLBACK);
+  assert.equal(back.searchParams.get('state'), 'abc');
+  const code = back.searchParams.get('code')!;
+  const t = await form('/api/oauth/token', { grant_type: 'authorization_code', code, client_id: clientId, redirect_uri: CALLBACK, code_verifier: VERIFIER });
+  assert.equal(t.status, 200, JSON.stringify(t.data));
+  return { access: t.data.access_token, refresh: t.data.refresh_token, clientId, code };
+}
+async function rpc(token: string, method: string, params?: unknown, headers: Record<string, string> = {}): Promise<Response> {
+  const r = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  return { status: r.status, data: await r.json(), headers: r.headers };
+}
+// Appelle un outil : renvoie son résultat, ou le message d'erreur dans « erreur ».
+async function tool(token: string, name: string, args: unknown = {}): Promise<Json> {
+  const { result } = (await rpc(token, 'tools/call', { name, arguments: args })).data;
+  return result.isError ? { erreur: result.content[0].text } : JSON.parse(result.content[0].text);
+}
+
+test('Connecteur Claude : découverte, autorisation, jetons à usage unique, révocation', async () => {
+  const none = await rpc('inconnu', 'tools/list');
+  assert.equal(none.status, 401);
+  const metaUrl = none.headers.get('www-authenticate')!.match(/resource_metadata="([^"]+)"/)![1];
+  const meta = await (await fetch(base + new URL(metaUrl).pathname)).json() as Json;
+  assert.ok(meta.resource.endsWith('/mcp'));
+  const as = await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json() as Json;
+  assert.equal(as.issuer, meta.authorization_servers[0]);
+  assert.equal((await fetch(`${base}/mcp`)).status, 405);
+  // Le cookie de session ne donne pas accès au connecteur, et le jeton du connecteur ne donne pas accès à l'API.
+  assert.equal((await admin.call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' })).status, 401);
+
+  // Applications autres que Claude refusées, y compris avec un identifiant fabriqué à la main.
+  const evil = 'https://pirate.example/retour';
+  const reg = await fetch(`${base}/api/oauth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ redirect_uris: [evil] }) });
+  assert.equal(reg.status, 400);
+  const forged = Buffer.from(JSON.stringify(['Claude', [evil]])).toString('base64url');
+  assert.equal((await admin.call('POST', '/api/oauth/authorize', { ...await authRequest(forged, evil), accept: true })).status, 400);
+  const id = await register();
+  assert.equal((await admin.call('POST', '/api/oauth/authorize', { ...await authRequest(id, 'http://localhost:9/callback'), accept: true })).status, 400, 'adresse de retour non enregistrée');
+  assert.equal((await client().call('POST', '/api/oauth/authorize', { ...await authRequest(id), accept: true })).status, 401, 'connexion à CapJ requise');
+  // Claude Code : port variable sur l'ordinateur de l'utilisateur.
+  const local = await register('http://localhost/callback');
+  const info = await admin.call('GET', `/api/oauth/request?${new URLSearchParams(await authRequest(local, 'http://localhost:3118/callback'))}`);
+  assert.equal(info.data.redirect_host, 'localhost:3118'); assert.equal(info.data.local, true);
+  const refused = await admin.call('POST', '/api/oauth/authorize', { ...await authRequest(id), accept: false });
+  assert.equal(new URL(refused.data.redirect).searchParams.get('error'), 'access_denied');
+
+  // Mauvais code_verifier : refusé, et le code est consommé.
+  const a = await admin.call('POST', '/api/oauth/authorize', { ...await authRequest(id), accept: true });
+  const code = new URL(a.data.redirect).searchParams.get('code')!;
+  const exchange = { grant_type: 'authorization_code', code, client_id: id, redirect_uri: CALLBACK };
+  assert.equal((await form('/api/oauth/token', { ...exchange, code_verifier: 'x'.repeat(43) })).data.error, 'invalid_grant');
+  assert.equal((await form('/api/oauth/token', { ...exchange, code_verifier: VERIFIER })).data.error, 'invalid_grant');
+
+  const k = await connect(admin);
+  assert.equal((await form('/api/oauth/token', { ...exchange, code: k.code, client_id: k.clientId, code_verifier: VERIFIER })).data.error, 'invalid_grant', 'code à usage unique');
+  assert.equal((await rpc(k.access, 'tools/list')).status, 200);
+  assert.equal((await client().call('GET', '/api/projects', undefined, { Authorization: `Bearer ${k.access}` })).status, 401);
+  // Renouvellement : l'ancien jeton ne vaut plus rien ; s'il ressert, la connexion est coupée.
+  const refresh = (t: string) => form('/api/oauth/token', { grant_type: 'refresh_token', refresh_token: t, client_id: k.clientId });
+  const n = (await refresh(k.refresh)).data;
+  assert.equal((await rpc(k.access, 'tools/list')).status, 401);
+  assert.equal((await rpc(n.access_token, 'tools/list')).status, 200);
+  assert.equal((await refresh(k.refresh)).data.error, 'invalid_grant');
+  assert.equal((await rpc(n.access_token, 'tools/list')).status, 401);
+
+  // Révocation depuis le profil, par le propriétaire seulement.
+  const k2 = await connect(admin);
+  const mine = (await admin.call('GET', '/api/connectors')).data.connectors;
+  assert.equal(mine.length, 1);
+  assert.equal((await collab.call('DELETE', `/api/connectors/${mine[0].id}`)).status, 404);
+  assert.equal((await admin.call('DELETE', `/api/connectors/${mine[0].id}`)).status, 200);
+  assert.equal((await rpc(k2.access, 'tools/list')).status, 401);
+});
+
+test('Connecteur Claude : gérer les tickets avec les droits de l\'utilisateur', async () => {
+  const { access } = await connect(admin);
+  const init = await rpc(access, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+  assert.equal(init.data.result.protocolVersion, '2025-06-18');
+  assert.equal((await rpc(access, 'tools/list', {}, { 'MCP-Protocol-Version': '1999-01-01' })).status, 400);
+  assert.equal((await rpc(access, 'tools/list', {}, { Origin: 'https://pirate.example' })).status, 403);
+  assert.equal((await rpc(access, 'inconnue')).data.error.code, -32601);
+  assert.equal((await rpc(access, 'tools/list')).data.result.tools.length, 8);
+
+  const pid = (await admin.call('POST', '/api/projects', { name: 'Projet Claude', target_date: '2027-06-30', template: 'logiciel' })).data.id;
+  assert.ok((await tool(access, 'lister_projets')).projets.some((p: Json) => p.id === pid && p.organisation));
+  const p = await tool(access, 'consulter_projet', { projet_id: pid });
+  assert.deepEqual(p.colonnes.map((c: Json) => c.nom), ['À faire', 'En cours', 'À tester', 'Fait']);
+
+  // Une valeur inconnue n'importe où dans la liste : rien n'est créé, et les valeurs possibles sont indiquées.
+  const bad = await tool(access, 'creer_tickets', { projet_id: pid, tickets: [{ titre: 'Un' }, { titre: 'Deux', colonne: 'Nulle part' }] });
+  assert.match(bad.erreur, /n° 2.*Nulle part.*En cours/);
+  assert.equal((await tool(access, 'chercher_tickets', { projet_id: pid })).total, 0);
+  assert.match((await tool(access, 'chercher_tickets', { projet_id: pid, statut: 'x' })).erreur, /Paramètre inconnu : statut/);
+
+  const made = await tool(access, 'creer_tickets', { projet_id: pid, tickets: [
+    { titre: 'Écran de connexion', description: 'Ligne 1 <3\n\nLigne 2', responsable: 'moi', taille: 'M' }, { titre: 'Export PDF', cap: null }] });
+  assert.equal(made.crees.length, 2);
+  const [t1, t2] = made.crees.map((t: Json) => t.id);
+  const read = await tool(access, 'lire_ticket', { ticket_id: t1 });
+  assert.equal(read.description, '<p>Ligne 1 &lt;3</p><p>Ligne 2</p>');
+  assert.equal(read.responsable, 'Zahir'); assert.equal(read.cap, 'Cap 1'); assert.equal(read.colonne, 'À faire');
+  assert.deepEqual((await tool(access, 'chercher_tickets', { projet_id: pid, cap: 'réserve' })).tickets.map((t: Json) => t.id), [t2]);
+  assert.deepEqual((await tool(access, 'chercher_tickets', { projet_id: pid, texte: 'ecran', responsable: 'moi' })).tickets.map((t: Json) => t.id), [t1]);
+
+  // Déplacement : date « Fait », historique au nom de l'utilisateur ; les champs non donnés ne changent pas.
+  const moved = await tool(access, 'modifier_ticket', { ticket_id: t1, colonne: 'fait', responsable: null });
+  assert.equal(moved.ticket.colonne, 'Fait'); assert.ok(moved.ticket.termine_le); assert.equal(moved.ticket.responsable, null); assert.equal(moved.ticket.taille, 'M');
+  assert.equal((await tool(access, 'chercher_tickets', { projet_id: pid, termine: false })).total, 1);
+  assert.ok((await tool(access, 'commenter_ticket', { ticket_id: t1, texte: 'Fait par Claude' })).commentaire_id);
+  const after = await tool(access, 'lire_ticket', { ticket_id: t1 });
+  assert.equal(after.commentaires[0].texte, 'Fait par Claude'); assert.equal(after.commentaires[0].auteur, 'Zahir');
+  assert.ok(after.historique.some((h: Json) => h.champ === 'colonne' && h.apres === 'Fait' && h.par === 'Zahir'));
+
+  // Droits : un collaborateur ne supprime pas le ticket d'un autre ; une autre organisation ne voit rien.
+  const other = await connect(collab);
+  assert.match((await tool(other.access, 'supprimer_ticket', { ticket_id: t1 })).erreur, /que vous avez créés/);
+  const stranger = await connect(await signupVerified('Inconnu', 'inconnu-mcp@ailleurs.fr'));
+  assert.deepEqual((await tool(stranger.access, 'lister_projets')).projets, []);
+  for (const [name, args] of [['consulter_projet', { projet_id: pid }], ['lire_ticket', { ticket_id: t1 }], ['modifier_ticket', { ticket_id: t1, titre: 'Volé' }], ['commenter_ticket', { ticket_id: t1, texte: 'x' }], ['supprimer_ticket', { ticket_id: t1 }]] as const) {
+    assert.match((await tool(stranger.access, name, args)).erreur, /introuvable/, name);
+  }
+  assert.equal((await tool(access, 'supprimer_ticket', { ticket_id: t2 })).supprime, t2);
+  assert.match((await tool(access, 'lire_ticket', { ticket_id: t2 })).erreur, /supprimé/);
+});

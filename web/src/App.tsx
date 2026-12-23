@@ -12,6 +12,7 @@ import { ProjectPage, type ProjectTab } from './pages/project/ProjectPage';
 import { TeamPage } from './pages/Team';
 import { BillingPage } from './pages/Billing';
 import { ProfilePage } from './pages/Profile';
+import { AuthorizePage } from './pages/Connector';
 import { TrashPage } from './pages/Trash';
 import { DevMailsPage } from './pages/DevMails';
 import { Landing } from './pages/Landing';
@@ -61,7 +62,7 @@ export function App() {
   if (LEGAL.includes(path)) redirect = null;
   else if (!me && path !== '/' && !PUBLIC.includes(path)) redirect = `/connexion?suite=${encodeURIComponent(path + location.search)}`;
   else if (me && ['/connexion', '/inscription'].includes(path)) redirect = '/';
-  else if (me && !org && !['/bienvenue', '/invitation', '/profil'].includes(path) && !path.startsWith('/dev')) redirect = '/bienvenue';
+  else if (me && !org && !['/bienvenue', '/invitation', '/profil', '/autoriser'].includes(path) && !path.startsWith('/dev')) redirect = '/bienvenue';
   if (redirect) {
     // On ne redirige qu'avec une session à jour (sinon : attente de la relecture en cours).
     if (loadedKey === loc.key) queueMicrotask(() => navigate(redirect!, true));
@@ -79,6 +80,7 @@ export function App() {
   else if (path === '/mot-de-passe-oublie') page = <Forgot />;
   else if (path === '/reinitialiser') page = <Reset token={loc.search.get('token') || ''} />;
   else if (path === '/invitation') page = <InvitationPage token={loc.search.get('token') || ''} />;
+  else if (path === '/autoriser') page = <AuthorizePage params={loc.search} />;
   else if (path === '/bienvenue') page = <Welcome />;
   else if (path === '/') page = me ? <ProjectsPage key={loc.key} /> : <Landing />;
   else if ((m = path.match(/^\/projets\/(\d+)(?:\/(\w+))?$/)) && TABS.includes((m[2] || 'tableau') as ProjectTab)) {

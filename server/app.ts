@@ -12,6 +12,8 @@ import { fail, HttpError, Router, readJson, readRaw, parseCookies, sendJson, ser
 import { findLogos, safeGet, type ResourceGetter } from './logo.ts';
 import { createStripe, invoiceSubscription, StripeError, subPeriodEnd, verifyWebhook, type StripeClient, type StripeObject } from './stripe.ts';
 import { createFileStore, sniffImage } from './storage.ts';
+import { setupOAuth } from './oauth.ts';
+import { createMcp } from './mcp.ts';
 import type {
   AttachmentRow, Body, CapRow, ColumnRow, CommentRow, Ctx, DecisionRow, DomainRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
   InvoiceRow, LoginAttemptRow, ResetTokenRow, Role, SessionRow, TicketRow, UserRow,
@@ -292,6 +294,8 @@ export function createApp(opts: AppOptions = {}) {
       await run('UPDATE reset_tokens SET used = 1 WHERE token = ?', r.token);
       await run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(ctx.body.password), r.user_id);
       await run('DELETE FROM sessions WHERE user_id = ?', r.user_id); // déconnecte les autres appareils
+      await run('DELETE FROM oauth_grants WHERE user_id = ?', r.user_id); // et les connexions avec Claude
+      await run('DELETE FROM oauth_codes WHERE user_id = ?', r.user_id);
     });
     return { ok: true };
   });
@@ -1613,6 +1617,46 @@ export function createApp(opts: AppOptions = {}) {
     return undefined;
   });
 
+  // ===================================================================
+  // CONNECTEUR CLAUDE (MCP) : autorisation dans server/oauth.ts, outils dans server/mcp.ts
+  // ===================================================================
+  const oauth = setupOAuth({ router, db, now, baseUrl, requireUser });
+  // Contexte d'une route appelée par le connecteur. Seules des routes JSON sont appelées : elles n'utilisent ni req ni res.
+  const internalCtx = (user: UserRow, params: Record<string, string> = {}, body: Body = {}): Ctx =>
+    ({ req: undefined as never, res: undefined as never, params, query: new URLSearchParams(), user, body });
+  const mcp = createMcp({
+    baseUrl: oauth.issuer,
+    async api(user, method, path, body) {
+      const m = router.match(method, path) ?? fail(404, 'Route inconnue.');
+      return m.handler(internalCtx(user, m.params, body));
+    },
+    async projects(user) {
+      const rows = await all<ProjectRow & { org_name: string }>(`SELECT p.*, o.name AS org_name FROM projects p JOIN members m ON m.org_id = p.org_id AND m.user_id = ? JOIN orgs o ON o.id = p.org_id
+        WHERE p.deleted_at IS NULL ORDER BY o.name, p.archived, p.target_date`, user.id);
+      return Promise.all(rows.map(async (p) => ({ ...await projectSummary(p), organisation: p.org_name })));
+    },
+    async ticketProject(user, ticketId) {
+      const c = await requireChild<TicketRow>(internalCtx(user), 'tickets', ticketId);
+      if (c.row.deleted_at) fail(404, 'Ticket supprimé.');
+      return c.project.id;
+    },
+  });
+  const MCP_ORIGINS = [oauth.issuer, 'https://claude.ai', 'https://claude.com'];
+  router.add('POST', '/mcp', async (ctx) => {
+    const origin = ctx.req.headers.origin;
+    if (origin && !MCP_ORIGINS.includes(origin)) fail(403, 'Origine refusée.');
+    const user = await oauth.bearerUser(ctx.req.headers.authorization);
+    if (!user) { sendJson(ctx.res, 401, { error: 'invalid_token', error_description: 'Connexion à CapJ requise.' }, { 'WWW-Authenticate': oauth.challenge }); return undefined; }
+    const version = ctx.req.headers['mcp-protocol-version'];
+    const r = await mcp(user, ctx.body, Array.isArray(version) ? version[0] : version);
+    if (r.body === null) { ctx.res.writeHead(r.status, SECURITY_HEADERS); ctx.res.end(); } else sendJson(ctx.res, r.status, r.body);
+    return undefined;
+  });
+  // Pas de flux serveur → client ni de session : seul POST est accepté.
+  const mcpPostOnly = async (ctx: Ctx) => { sendJson(ctx.res, 405, { error: 'Méthode non autorisée.' }, { Allow: 'POST' }); return undefined; };
+  router.add('GET', '/mcp', mcpPostOnly);
+  router.add('DELETE', '/mcp', mcpPostOnly);
+
   // Contrôle de santé (Docker, déploiement, surveillance) : le serveur répond et la base aussi.
   router.add('GET', '/api/health', async () => { await one('SELECT 1 AS ok'); return { ok: true }; });
 
@@ -1734,7 +1778,7 @@ export function createApp(opts: AppOptions = {}) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://local');
     const pathname = url.pathname;
-    if (!pathname.startsWith('/api/')) {
+    if (!pathname.startsWith('/api/') && pathname !== '/mcp' && !pathname.startsWith('/.well-known/oauth-')) {
       if (!fs.existsSync(path.join(publicDir, 'index.html'))) {
         res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', ...SECURITY_HEADERS });
         return res.end('<!doctype html><meta charset="utf-8"><title>CapJ</title><p style="font-family:system-ui;margin:40px">Interface non compilée : lancez <code>npm run build</code> (ou <code>npm run dev</code>), puis rechargez la page.</p>');
@@ -1747,14 +1791,17 @@ export function createApp(opts: AppOptions = {}) {
       for (const k of ['id', 'userId']) if (k in m.params && !/^\d{1,9}$/.test(m.params[k])) fail(404, 'Élément introuvable.');
       // Protection CSRF : toute écriture doit venir de notre interface (en-tête personnalisé + JSON).
       const webhook = req.method === 'POST' && pathname === '/api/stripe/webhook'; // signé par Stripe, vérifié dans la route
-      if (req.method !== 'GET' && !webhook && req.headers['x-requested-with'] !== 'capj') fail(403, 'Requête refusée.');
-      const s = await getSessionUser(req);
+      // Appels de Claude (pas de cookie lu : jeton ou code vérifié dans la route).
+      const connector = pathname === '/mcp' || pathname === '/api/oauth/token' || pathname === '/api/oauth/register';
+      if (req.method !== 'GET' && !webhook && !connector && req.headers['x-requested-with'] !== 'capj') fail(403, 'Requête refusée.');
+      const s = connector ? null : await getSessionUser(req);
+      const form = pathname === '/api/oauth/token'; // formulaire, lu dans la route
       const upload = req.method === 'POST' && UPLOAD_ROUTE.test(pathname);
       if (upload && !s) fail(401, 'Connectez-vous.'); // ne pas lire un fichier envoyé sans session
       const ctx = {
         req, res, params: m.params, query: url.searchParams, user: s?.user || null, sid: s?.sid,
-        body: req.method === 'GET' || upload || webhook ? {} : await readJson(req),
-        raw: upload ? await readRaw(req, MAX_UPLOAD) : webhook ? await readRaw(req, 1_000_000) : undefined,
+        body: req.method === 'GET' || upload || webhook || form ? {} : await readJson(req),
+        raw: upload ? await readRaw(req, MAX_UPLOAD) : webhook || form ? await readRaw(req, 1_000_000) : undefined,
       };
       const result = await m.handler(ctx);
       if (result !== undefined) sendJson(res, 200, result);
