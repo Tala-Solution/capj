@@ -17,7 +17,7 @@ import { TrashPage } from './pages/Trash';
 import { DevMailsPage } from './pages/DevMails';
 import { Landing } from './pages/Landing';
 import { Cgu, Confidentialite, MentionsLegales } from './pages/Legal';
-import { APropos, GestionProjetClaude, LogicielGestionProjet, TableauKanban, Tarifs } from './pages/contenu/Produit';
+import { AlternativeTrello, APropos, GestionProjetClaude, LogicielGestionProjet, TableauKanban, Tarifs } from './pages/contenu/Produit';
 import { CalculJoursOuvres, JournalDecisions, KpiProjet, RetardProjet, Retroplanning } from './pages/contenu/Outils';
 
 const PUBLIC = ['/connexion', '/inscription', '/mot-de-passe-oublie', '/reinitialiser', '/invitation'];
@@ -27,6 +27,7 @@ const CONTENU: Record<string, ComponentType> = {
   '/logiciel-gestion-projet': LogicielGestionProjet,
   '/tableau-kanban-en-ligne': TableauKanban,
   '/gestion-projet-claude': GestionProjetClaude,
+  '/alternative-trello': AlternativeTrello,
   '/tarifs': Tarifs,
   '/calcul-jours-ouvres': CalculJoursOuvres,
   '/retroplanning': Retroplanning,

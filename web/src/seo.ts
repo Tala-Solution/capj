@@ -43,6 +43,12 @@ export const PAGES: PagePublique[] = [
     resume: 'le connecteur MCP de CapJ (https://capj.fr/mcp) : installation, exemples de demandes, droits et données.',
   },
   {
+    path: '/alternative-trello', nom: 'Alternative à Trello', groupe: 'produit', maj: '2026-12-27',
+    title: 'Alternative à Trello en français, au prix par équipe | CapJ',
+    description: 'CapJ ou Trello ? Prix, limites des offres gratuites et suivi de la date de livraison comparés, avec les cas où Trello reste le meilleur choix.',
+    resume: 'comparaison datée de CapJ et de Trello (prix, limites, fonctions), cas où garder Trello et méthode pour reprendre ses cartes.',
+  },
+  {
     path: '/tarifs', nom: 'Tarifs', groupe: 'produit', maj: '2026-12-23',
     title: 'Tarifs CapJ : gratuit, puis un prix par équipe dès 29 €',
     description: 'Gratuit jusqu\'à 3 membres, puis 29 ou 79 € HT par mois pour toute l\'équipe. Sans engagement, 2 mois offerts en annuel. Le détail des trois offres.',

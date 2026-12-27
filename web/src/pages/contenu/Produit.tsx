@@ -1,6 +1,6 @@
-// Pages publiques « produit » : le logiciel, le Kanban, la connexion à Claude, les tarifs, à propos.
+// Pages publiques « produit » : le logiciel, le Kanban, la connexion à Claude, l'alternative à Trello, les tarifs, à propos.
 // Rien d'annoncé ici qui n'existe pas dans l'application. Titres et descriptions : seo.ts.
-import { EFFECTIFS, OFFRES, PRIX_PAR_UTILISATEUR } from '../../offres';
+import { EFFECTIFS, OFFRES, PRIX_PAR_UTILISATEUR, TRELLO } from '../../offres';
 import { Link } from '../../router';
 import { Arrow } from '../../ui';
 import { ACopier, Commencer, CONTACT, PageContenu, Questions, Tableau } from './Cadre';
@@ -53,7 +53,7 @@ export function TableauKanban() {
     <PageContenu path="/tableau-kanban-en-ligne" titre="Un tableau Kanban en ligne qui n'oublie pas la date"
       intro="Des colonnes, des cartes que l'on glisse, et le nombre de jours qui restent. Le tableau CapJ est en français et gratuit jusqu'à 3 membres."
       actions={<><Commencer /><Link href="/logiciel-gestion-projet" className="v-btn v-btn-contour">Découvrir le logiciel</Link></>}
-      voirAussi={['/logiciel-gestion-projet', '/gestion-projet-claude', '/kpi-gestion-de-projet', '/retard-projet', '/tarifs']}>
+      voirAussi={['/logiciel-gestion-projet', '/alternative-trello', '/gestion-projet-claude', '/kpi-gestion-de-projet', '/retard-projet', '/tarifs']}>
       <h2>Qu'est-ce qu'un tableau Kanban ?</h2>
       <p>Un tableau Kanban montre le travail sous forme de cartes rangées dans des colonnes, une par étape. Une carte avance de gauche à droite, de « À faire » à « Fait ». D'un coup d'œil, chacun voit ce qui est en cours, ce qui attend et ce qui bloque.</p>
       <p>La méthode repose sur une règle simple : limiter le nombre de tâches commencées en même temps. Finir une tâche fait avancer le projet, en commencer une de plus le ralentit souvent.</p>
@@ -129,12 +129,70 @@ export function GestionProjetClaude() {
   );
 }
 
+// Publicité comparative : uniquement des faits vérifiables sur le site de Trello, datés (TRELLO.releve), sans dénigrement.
+const dollars = (n: number) => `${n.toLocaleString('fr-FR', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2 })}\u00a0$`;
+export function AlternativeTrello() {
+  const { standard, premium, releve } = TRELLO;
+  return (
+    <PageContenu path="/alternative-trello" titre="Une alternative à Trello pour les projets qui ont une date"
+      intro="Trello organise des cartes sur un tableau. CapJ fait la même chose, et mesure en plus si votre projet sera livré à temps. Voici les différences, les prix, et les cas où Trello reste le meilleur choix."
+      actions={<><Commencer /><Link href="/tarifs" className="v-btn v-btn-contour">Voir les tarifs</Link></>}
+      voirAussi={['/tableau-kanban-en-ligne', '/logiciel-gestion-projet', '/tarifs', '/gestion-projet-claude', '/retard-projet']}>
+      <h2>CapJ ou Trello : lequel choisir ?</h2>
+      <ul>
+        <li><b>Choisissez CapJ</b> si votre projet a une date de livraison, si vous voulez savoir chaque jour si elle tient, et si votre équipe grandit : le prix est fixé par équipe.</li>
+        <li><b>Gardez Trello</b> si vous êtes entre 4 et 10 et que son offre gratuite vous suffit, ou si vous comptez sur ses automatisations, ses Power-Ups ou son application mobile.</li>
+      </ul>
+      <h2>Ce qui change au quotidien</h2>
+      <p>Dans Trello, l'échéance se note sur chaque carte. Dans CapJ, c'est le projet entier qui a une date. Elle reste affichée en haut du tableau, avec les jours ouvrés restants, et une courbe compare le reste à faire au rythme idéal. Si le rythme ne suffit plus, une alerte s'affiche.</p>
+      <img className="g-capture" src="/vitrine/tableau.webp" width="2240" height="1400" loading="lazy" alt="Le tableau d'un projet dans CapJ : compte à rebours, avancement, réserve et colonnes À faire, En cours, À tester et Fait" />
+      <h2>CapJ et Trello, point par point</h2>
+      <Tableau compact legende={`Comparaison établie d'après le site de Trello, le ${releve}`} entetes={['Critère', 'CapJ', 'Trello']} lignes={[
+        ['Tableau et cartes', 'Oui', 'Oui'],
+        ['Offre gratuite', '3 membres, 2 projets actifs', '10 collaborateurs et 10 tableaux par espace de travail'],
+        ['Prix', 'Par équipe', 'Par utilisateur'],
+        ['Échéances', 'Une date pour le projet et des étapes datées, les caps', 'Une date sur chaque carte'],
+        ['Suivi de l\'avancement', 'Courbe d\'avancement et alerte, dans toutes les offres', 'Vues Calendrier, Chronologie et Tableau de bord, à partir de l\'offre Premium'],
+        ['Journal des décisions', 'Intégré, avec recherche', 'Pas dans la liste des fonctions ; une liste ou une carte peut en tenir lieu'],
+        ['Automatisations', 'Non', 'Oui, 250 exécutions par mois dans l\'offre gratuite'],
+        ['Extensions', 'Non', 'Oui, les Power-Ups'],
+        ['Application mobile', 'Non, CapJ s\'utilise dans le navigateur', 'Oui, iOS et Android'],
+        ['Connexion à un assistant (MCP)', 'Oui', 'Oui'],
+      ]} />
+      <h2>Combien coûtent CapJ et Trello ?</h2>
+      <p>Trello facture chaque utilisateur : {dollars(standard.mensuel)} par mois en Standard et {dollars(premium.mensuel)} en Premium, ou {dollars(standard.annuel)} et {dollars(premium.annuel)} avec un paiement annuel. CapJ facture l'équipe : 29&nbsp;€ HT par mois jusqu'à 15 membres, puis 79&nbsp;€ HT sans limite de membres.</p>
+      <Tableau compact legende="Prix par mois pour toute l'équipe, en paiement mensuel" entetes={['Équipe', 'CapJ (HT)', 'Trello Standard', 'Trello Premium']} lignes={[{ personnes: 5, offre: 'Équipe' }, ...EFFECTIFS].map((e) => [
+        `${e.personnes} personnes`, <b>{OFFRES.find((o) => o.nom === e.offre)!.prix} €</b>, dollars(e.personnes * standard.mensuel), dollars(e.personnes * premium.mensuel),
+      ])} />
+      <p className="g-note">Prix publics relevés sur <a href="https://trello.com/pricing" rel="noopener nofollow">trello.com/pricing</a> le {releve}. Trello les affiche en dollars : nous ne les avons pas convertis. Jusqu'à 10 collaborateurs, l'offre gratuite de Trello peut suffire.</p>
+      <p>Pour une équipe de 5, CapJ et Trello Standard coûtent à peu près le même prix. L'écart se creuse ensuite, à chaque personne qui arrive.</p>
+      <h2>La limite de 10 collaborateurs de Trello</h2>
+      <p>Dans l'offre gratuite de Trello, les invités et les invitations en attente comptent aussi. Au-delà de 10 collaborateurs, les tableaux de l'espace de travail passent en lecture seule, comme l'explique <a href="https://support.atlassian.com/trello/docs/workspace-user-limit/" rel="noopener nofollow">l'aide de Trello</a>. Du côté de CapJ, l'offre Gratuit s'arrête à 3 membres, et les personnes invitées comptent également.</p>
+      <h2>Passer de Trello à CapJ</h2>
+      <ol>
+        <li><b>Créez le projet</b> dans CapJ et fixez sa date de livraison.</li>
+        <li><b>Récupérez vos cartes.</b> Dans Trello, ouvrez le menu du tableau, puis « Imprimer, exporter et partager ». L'export CSV, qui s'ouvre dans un tableur, demande l'offre Premium. L'export JSON est ouvert à tous les membres du tableau, mais il se lit mal sans outil.</li>
+        <li><b>Collez les titres</b> dans la fenêtre « Nouveau ticket » : chaque ligne devient un ticket.</li>
+        <li><b>Donnez un responsable</b> à chaque ticket et laissez en réserve ce qui n'a pas de date.</li>
+      </ol>
+      <p>CapJ n'a pas d'import automatique depuis Trello : les descriptions, les commentaires et les pièces jointes ne suivent pas. Profitez-en pour ne reprendre que les cartes encore utiles.</p>
+      <Questions liste={[
+        ['CapJ est-il gratuit, comme Trello ?', 'Les deux ont une offre gratuite. Celle de CapJ va jusqu\'à 3 membres et 2 projets actifs, sans carte bancaire et sans limite de durée. Celle de Trello accueille plus de monde : 10 collaborateurs.'],
+        ['CapJ est-il français ?', <>Oui. CapJ est édité par TALA, une société installée près de Montpellier. L'interface est en français. L'hébergeur est indiqué dans la <Link href="/confidentialite">politique de confidentialité</Link>.</>],
+        ['Peut-on essayer CapJ sans quitter Trello ?', 'Oui. Prenez un seul projet, celui dont la date vous inquiète, et suivez-le dans CapJ pendant deux semaines. Vos tableaux Trello ne bougent pas.'],
+        ['CapJ a-t-il un diagramme de Gantt ?', 'Non. CapJ affiche des étapes datées et une courbe d\'avancement, sans dépendances entre les tâches.'],
+      ]} />
+      <p className="g-note">Trello est une marque d'Atlassian. CapJ n'est ni affilié à Atlassian, ni approuvé par elle.</p>
+    </PageContenu>
+  );
+}
+
 export function Tarifs() {
   return (
     <PageContenu path="/tarifs" titre="Tarifs : un prix par équipe, pas par personne"
       intro="Gratuit jusqu'à 3 membres, puis un forfait mensuel pour toute l'équipe. Sans engagement."
       actions={<><Commencer /><a href={CONTACT} className="v-btn v-btn-contour">Nous contacter</a></>}
-      voirAussi={['/logiciel-gestion-projet', '/tableau-kanban-en-ligne', '/gestion-projet-claude', '/a-propos']}>
+      voirAussi={['/logiciel-gestion-projet', '/tableau-kanban-en-ligne', '/alternative-trello', '/gestion-projet-claude', '/a-propos']}>
       <h2>Comparer les trois offres</h2>
       <Tableau legende="Offres CapJ, prix hors taxes par organisation" entetes={['Offre', 'Par mois', 'Par an', 'Membres', 'Projets']} lignes={OFFRES.map((o) => [
         o.nom, `${o.prix} €`, o.annuel ? `${o.annuel} €` : 'Gratuit', o.membres, o.projets,
