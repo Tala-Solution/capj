@@ -78,7 +78,8 @@ export function CapsStrip({ board, viewCapId, onSelect, can, reload }: {
                   {over && <span className="cap-alerte">⚠ {daysBetween(target, cap.target_date)} j après la date cible</span>}
                 </button>
                 {write && cap.id === viewCapId && (
-                  <button type="button" className="icon ghost small cap-edit" aria-label={`Modifier ${cap.name}`} title="Modifier le cap" onClick={() => setEditing(cap)}>✎</button>
+                  <button type="button" className="icon ghost small cap-edit" aria-label={cap.closed_at ? `Détails de ${cap.name} (clôturé)` : `Modifier ${cap.name}`}
+                    title={cap.closed_at ? 'Cap clôturé : voir les détails ou rouvrir' : 'Modifier le cap'} onClick={() => setEditing(cap)}>{cap.closed_at ? 'ⓘ' : '✎'}</button>
                 )}
               </div>
             </Fragment>
@@ -94,7 +95,9 @@ export function CapsStrip({ board, viewCapId, onSelect, can, reload }: {
         )}
         {write && <button type="button" className="cap-add" onClick={() => setEditing('new')}>+ Ajouter un cap</button>}
       </div>
-      {editing && (
+      {editing && editing !== 'new' && editing.closed_at ? (
+        <ClosedCapDialog board={board} cap={editing} reload={reload} onClose={() => setEditing(null)} />
+      ) : editing && (
         <CapDialog board={board} cap={editing === 'new' ? null : editing} reload={reload} onClose={() => setEditing(null)}
           onCloseCap={(cap) => { setEditing(null); setClosing(cap); }} onCreated={onSelect} />
       )}
@@ -109,32 +112,7 @@ function CapDialog({ board, cap, reload, onClose, onCloseCap, onCreated }: {
 }) {
   const { toast, showError } = useToast();
   const { confirm } = useDialogs();
-  const canDelete = !!cap && !cap.closed_at && openCaps(board).length > 1;
-  // Rouvrir : admin seulement, et seulement le dernier cap clôturé.
-  const canReopen = !!cap?.closed_at && board.role === 'admin' && board.caps.filter((c) => c.closed_at).at(-1)?.id === cap.id;
-  const reopen = async () => {
-    if (!cap) return;
-    let carried = 0;
-    try { carried = (JSON.parse(cap.carried_ticket_ids || '[]') as number[]).length; } catch { carried = 0; }
-    const shifted = cap.next_shift_days ? board.caps.find((c) => c.id === cap.next_shift_cap_id && !c.closed_at) : null;
-    const ok = await confirm({
-      title: `Rouvrir « ${cap.name} » ?`,
-      message: <>
-        <p style={{ margin: '0 0 8px' }}>Il redevient le cap en cours{cap.planned_target_date ? <>, avec sa date prévue du <b>{fmtDate(cap.planned_target_date)}</b></> : null}.</p>
-        <ul style={{ margin: 0, paddingLeft: 18 }}>
-          {carried > 0 && <li>Les {plural(carried, 'ticket')} reportés à la clôture y reviennent (s'ils n'ont pas changé de cap depuis).</li>}
-          {shifted && <li>{shifted.name} reprend sa date du {fmtDate(addDays(shifted.target_date, cap.next_shift_days!))}.</li>}
-          <li>Le bilan de clôture est effacé ; vous pourrez le clôturer de nouveau.</li>
-        </ul></>,
-      confirmLabel: 'Rouvrir le cap',
-    });
-    if (!ok) return;
-    try {
-      const r = await api<{ moved_back: number }>('POST', `/api/caps/${cap.id}/reopen`);
-      toast(`${cap.name} est rouvert${r.moved_back ? ` : ${plural(r.moved_back, 'ticket')} revenu${r.moved_back > 1 ? 's' : ''}` : ''}.`);
-      await reload(); onClose();
-    } catch (e) { showError(e); }
-  };
+  const canDelete = !!cap && openCaps(board).length > 1;
   const target = board.project.target_date;
   const [date, setDate] = useState(cap?.target_date ?? '');
   // Alerte « la date d'abord » : ce cap finirait après la date cible du projet.
@@ -149,7 +127,7 @@ function CapDialog({ board, cap, reload, onClose, onCloseCap, onCreated }: {
     <Modal title={cap ? `Modifier ${cap.name}` : 'Nouveau cap'} onClose={onClose}>
       <Form onSubmit={async (f) => {
         const name = val(f, 'name');
-        const body = { name, description: val(f, 'description'), ...(cap?.closed_at ? {} : { target_date: val(f, 'target_date') }), ...(overrun ? { confirm_overrun: true } : {}) };
+        const body = { name, description: val(f, 'description'), target_date: val(f, 'target_date'), ...(overrun ? { confirm_overrun: true } : {}) };
         try {
           if (cap) await api('PATCH', `/api/caps/${cap.id}`, body);
           else { const r = await api<{ id: number }>('POST', `/api/projects/${board.project.id}/caps`, body); onCreated(r.id); }
@@ -172,8 +150,8 @@ function CapDialog({ board, cap, reload, onClose, onCloseCap, onCreated }: {
         <Field label="Description (facultatif)" hint="Ce que ce cap doit livrer, en une ou deux phrases. Elle s'affiche au-dessus du tableau.">
           <textarea name="description" rows={3} maxLength={1000} defaultValue={cap?.description ?? ''} placeholder="Ex. : les demandes sont gérées de bout en bout, pièces jointes comprises." />
         </Field>
-        <Field label="Date cible" hint={cap?.closed_at ? `Cap clôturé le ${fmtDate(cap.closed_at)} (${closingGap(cap)}) : sa date cible ne change plus.` : 'Le cap commence au lendemain du cap précédent.'}>
-          <DatePicker name="target_date" value={date} onChange={setDate} required disabled={!!cap?.closed_at} min={board.project.start_date} />
+        <Field label="Date cible" hint="Le cap commence au lendemain du cap précédent.">
+          <DatePicker name="target_date" value={date} onChange={setDate} required min={board.project.start_date} />
         </Field>
         {overrun > 0 && (
           <div className="alerte-depassement" role="alert">
@@ -189,11 +167,58 @@ function CapDialog({ board, cap, reload, onClose, onCloseCap, onCreated }: {
         <div className="row" style={{ marginTop: 8 }}>
           {canDelete && <button type="button" className="lien-danger" onClick={() => { void remove(); }}>Supprimer le cap</button>}
           {cap?.active && <Button ghost onClick={() => onCloseCap(cap)}>Clôturer ce cap…</Button>}
-          {canReopen && <Button ghost onClick={() => { void reopen(); }}>Rouvrir ce cap…</Button>}
           <span className="spacer" />
           <Button type="submit" primary noArrow>{cap ? 'Enregistrer' : 'Créer le cap'}</Button>
         </div>
       </Form>
+    </Modal>
+  );
+}
+
+// ---------- Cap clôturé : consultation seule, il faut le rouvrir pour le modifier ----------
+function ClosedCapDialog({ board, cap, reload, onClose }: { board: Board; cap: Cap; reload: () => Promise<void>; onClose: () => void }) {
+  const { toast, showError } = useToast();
+  const { confirm } = useDialogs();
+  // Rouvrir : admin seulement, et seulement le dernier cap clôturé.
+  const last = board.caps.filter((c) => c.closed_at).at(-1);
+  const isLast = last?.id === cap.id;
+  const canReopen = board.role === 'admin' && isLast;
+  const reopen = async () => {
+    let carried = 0;
+    try { carried = (JSON.parse(cap.carried_ticket_ids || '[]') as number[]).length; } catch { carried = 0; }
+    const shifted = cap.next_shift_days ? board.caps.find((c) => c.id === cap.next_shift_cap_id && !c.closed_at) : null;
+    const ok = await confirm({
+      title: `Rouvrir « ${cap.name} » ?`,
+      message: <>
+        <p style={{ margin: '0 0 8px' }}>Il redevient le cap en cours{cap.planned_target_date ? <>, avec sa date prévue du <b>{fmtDate(cap.planned_target_date)}</b></> : null}.</p>
+        <ul style={{ margin: 0, paddingLeft: 18 }}>
+          {carried > 0 && <li>Les {plural(carried, 'ticket')} reportés à la clôture y reviennent (s'ils n'ont pas changé de cap depuis).</li>}
+          {shifted && <li>{shifted.name} reprend sa date du {fmtDate(addDays(shifted.target_date, cap.next_shift_days!))}.</li>}
+          <li>Le bilan de clôture est effacé ; vous pourrez le clôturer de nouveau.</li>
+        </ul></>,
+      confirmLabel: 'Rouvrir le cap',
+    });
+    if (!ok) return;
+    try {
+      const r = await api<{ moved_back: number }>('POST', `/api/caps/${cap.id}/reopen`);
+      toast(`${cap.name} est rouvert${r.moved_back ? ` : ${plural(r.moved_back, 'ticket')} revenu${r.moved_back > 1 ? 's' : ''}` : ''}.`);
+      await reload(); onClose();
+    } catch (e) { showError(e); }
+  };
+  return (
+    <Modal title={cap.name} onClose={onClose}>
+      <p className="notice small">
+        Cap clôturé le {fmtDate(cap.closed_at)} ({closingGap(cap)}) : il ne se modifie plus.{' '}
+        {canReopen ? 'Rouvrez-le pour changer son nom, sa description ou sa date.'
+          : isLast ? 'Seul un admin peut le rouvrir.'
+            : `Seul le dernier cap clôturé (${last?.name}) peut être rouvert${board.role === 'admin' ? '' : ', par un admin'}.`}
+      </p>
+      <p><b>Date cible</b><br />{fmtDate(plannedDate(cap))}</p>
+      {cap.description && <p style={{ whiteSpace: 'pre-line' }}><b>Description</b><br />{cap.description}</p>}
+      <div className="row" style={{ marginTop: 8 }}>
+        <span className="spacer" />
+        {canReopen && <Button primary noArrow onClick={() => { void reopen(); }}>Rouvrir ce cap…</Button>}
+      </div>
     </Modal>
   );
 }

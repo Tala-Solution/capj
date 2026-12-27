@@ -1183,7 +1183,8 @@ export function createApp(opts: AppOptions = {}) {
 
   router.add('PATCH', '/api/caps/:id', async (ctx) => {
     const c = await requireChild<CapRow>(ctx, 'caps', ctx.params.id, { write: true });
-    if (c.row.closed_at && ctx.body.target_date !== undefined && ctx.body.target_date !== c.row.target_date) fail(409, 'Cap clôturé : sa date ne change plus.');
+    // Un cap clôturé est figé (nom, description, date) : il faut le rouvrir pour le modifier.
+    if (c.row.closed_at) fail(409, 'Ce cap est clôturé : rouvrez-le pour le modifier.');
     const v = await validateCap(c.project, ctx.body, c.row.id, c.row.target_date);
     if (v.name !== undefined) await run('UPDATE caps SET name = ? WHERE id = ?', v.name, c.row.id);
     if (v.description !== undefined) await run('UPDATE caps SET description = ? WHERE id = ?', v.description, c.row.id);

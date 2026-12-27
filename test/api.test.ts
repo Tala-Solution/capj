@@ -365,6 +365,13 @@ test('Caps et backlog : cap en cours, backlog sans date, sortie du cap, clôture
   assert.ok(closed.closed_at);
   assert.equal(board.caps.find((x: Json) => x.id === cap2.data.id).target_date, '2027-06-30');
 
+  // Un cap clôturé est figé tant qu'il n'est pas rouvert, même pour un admin.
+  for (const body of [{ name: 'Renommé' }, { description: 'Réécrite' }, { target_date: '2027-05-01' }]) {
+    assert.equal((await admin.call('PATCH', `/api/caps/${cap1.id}`, body)).status, 409, `cap clôturé : ${Object.keys(body)[0]} figé`);
+  }
+  const frozen = (await load()).caps.find((x: Json) => x.id === cap1.id);
+  assert.deepEqual([frozen.name, frozen.description, frozen.target_date], [closed.name, closed.description, closed.target_date]);
+
   // Un cap clôturé ne reçoit plus de tickets, ne perd pas les siens et ne se supprime pas.
   assert.equal((await admin.call('PATCH', `/api/tickets/${blId}`, { cap_id: cap1.id })).status, 409);
   if (doneOnes.length) assert.equal((await admin.call('PATCH', `/api/tickets/${doneOnes[0].id}`, { cap_id: null })).status, 409);
