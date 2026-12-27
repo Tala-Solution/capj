@@ -71,7 +71,7 @@ export function CapsStrip({ board, viewCapId, onSelect, can, reload }: {
               )}
               <div role="listitem" className={cls}>
                 <button type="button" className="cap-main" aria-pressed={cap.id === viewCapId} onClick={() => onSelect(cap.id)}
-                  title={[cap.description ? `${cap.name} : ${cap.description}` : `Afficher ${cap.name} dans le tableau`, cap.closed_at && `Date cible prévue : ${fmtDate(plannedDate(cap))}`].filter(Boolean).join('\n')}>
+                  title={[cap.description ? `${cap.name} : ${cap.description}` : `Afficher ${cap.name}`, cap.closed_at && `Date cible prévue : ${fmtDate(plannedDate(cap))}`].filter(Boolean).join('\n')}>
                   <span className="cap-etat">{state}</span>
                   <span className="cap-nom">{cap.name}</span>
                   <span className="cap-chiffres">{figures}</span>

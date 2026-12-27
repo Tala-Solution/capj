@@ -34,7 +34,7 @@ export function ProjectPage({ id, tab, params }: { id: number; tab: ProjectTab; 
   // Aperçu (clic) ; un lien d'e-mail « ?ticket=ID » ouvre directement l'aperçu de ce ticket.
   const [openId, setOpenId] = useState<number | null>(() => Number(params.get('ticket')) || null);
   const [editId, setEditId] = useState<number | null>(null); // popup d'édition (double-clic)
-  const [viewCapId, setViewCapId] = useState<number | null>(null); // cap affiché dans le tableau (par défaut : le cap en cours)
+  const [viewCapId, setViewCapId] = useState<number | null>(null); // cap affiché dans le tableau et le pilotage (par défaut : le cap en cours)
   const meRef = useRef<number | null>(null);
 
   const reload = useCallback(async (flashId?: number) => {
@@ -109,15 +109,15 @@ export function ProjectPage({ id, tab, params }: { id: number; tab: ProjectTab; 
           </div>
         </div>
         <CapsStrip board={board} viewCapId={viewCap} can={can} reload={reload}
-          onSelect={(capId) => { setViewCapId(capId); if (tab !== 'tableau') navigate(`/projets/${id}/tableau`); }} />
+          onSelect={(capId) => { setViewCapId(capId); if (tab !== 'tableau' && tab !== 'pilotage') navigate(`/projets/${id}/tableau`); }} />
         {s.overrun_days > 0 && (
           <div className="banner-warn" style={{ marginTop: 12 }}>
             ⚠️ Les caps finissent le {fmtDate(s.end_date)}, {s.overrun_days} jour{s.overrun_days > 1 ? 's' : ''} après la date cible du projet ({fmtDate(board.project.target_date)}). Pour tenir la date, sortez des tickets plutôt que d'ajouter du temps.
           </div>
         )}
-        {board.burndown.alert && (
+        {s.active_cap && board.burndowns[s.active_cap.id]?.alert && (
           <div className="banner-warn" style={{ marginTop: 12 }}>
-            ⚠️ La courbe dépasse le rythme idéal depuis 2 jours ouvrés. Pour tenir la date, sortez un ticket du cap (il retourne en réserve).
+            ⚠️ {s.active_cap.name} : la courbe dépasse le rythme idéal depuis 2 jours ouvrés. Pour tenir la date, sortez un ticket du cap (il retourne en réserve).
           </div>
         )}
       </div>
@@ -129,7 +129,7 @@ export function ProjectPage({ id, tab, params }: { id: number; tab: ProjectTab; 
         ))}
       </nav>
       {tab === 'tableau' && <BoardTab {...props} viewCapId={viewCap} params={params} openId={openTicket ? openTicket.id : null} setOpenId={setOpenId} onEdit={edit} />}
-      {tab === 'pilotage' && <PilotageTab {...props} />}
+      {tab === 'pilotage' && <PilotageTab {...props} viewCapId={viewCap} />}
       {tab === 'decisions' && <DecisionsTab {...props} />}
       {tab === 'regles' && <RulesTab {...props} />}
       {tab === 'reglages' && <SettingsTab {...props} />}

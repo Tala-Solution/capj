@@ -46,11 +46,12 @@ export interface Member { id: number; name: string; role: Role }
 export interface Domain { id: number; name: string; decider_id: number | null }
 export interface TicketType { id: number; name: string }
 export interface BurndownPoint { day: string; ideal: number; actual: number | null }
+export interface Burndown { points: BurndownPoint[]; total: number; alert: boolean }
 export interface Filters { assignee: string; domain: string; type: string; text: string }
 
 export interface Board {
   project: Project; summary: ProjectSummary;
-  burndown: { points: BurndownPoint[]; total: number; alert: boolean };
+  burndowns: Record<string, Burndown>; // courbe d'avancement de chaque cap, par identifiant de cap
   caps: Cap[]; active_cap_id: number | null;
   columns: Column[]; tickets: Ticket[]; members: Member[]; domains: Domain[]; types: TicketType[];
   wip: { per_person: Record<string, number>; limit: number };

@@ -5,29 +5,34 @@ import type { Decision } from '../../types';
 import { Button, Field, Form, useDialogs, useToast, val } from '../../ui';
 import { RichEditor, RichView, type RichEditorHandle } from './RichText';
 import { DatePicker } from '../../DatePicker';
-import { fmtDate, todayIso } from '../../util';
+import { fmtDate, plural, todayIso } from '../../util';
+import { closingGap } from './Caps';
 import type { TabProps } from './ProjectPage';
 
 // ---------- Pilotage ----------
-export function PilotageTab({ board }: TabProps) {
-  const pts = board.burndown.points;
-  if (!pts.length) return <div className="card">Aucun jour ouvré entre la date de début et la date cible.</div>;
+// Porte sur le cap sélectionné dans la frise (par défaut : le cap en cours).
+export function PilotageTab({ board, viewCapId }: TabProps & { viewCapId: number | null }) {
+  const cap = board.caps.find((c) => c.id === viewCapId);
+  const burndown = cap && board.burndowns[cap.id];
+  if (!cap || !burndown) return <div className="card">Aucun cap à piloter : ajoutez-en un.</div>;
+  const pts = burndown.points;
+  if (!pts.length) return <div className="card">{cap.name} : aucun jour ouvré entre la date de début et la date cible.</div>;
   const W = 760, H = 320, L = 40, R = 16, T = 16, B = 40;
-  const max = Math.max(1, board.burndown.total, ...pts.map((p) => p.actual || 0));
+  const max = Math.max(1, burndown.total, ...pts.map((p) => p.actual || 0));
   const x = (i: number) => L + (pts.length === 1 ? 0 : (i * (W - L - R)) / (pts.length - 1));
   const y = (v: number) => T + (H - T - B) * (1 - v / max);
   const line = (key: 'ideal' | 'actual') => pts.map((p, i) => (p[key] === null ? null : `${x(i)},${y(p[key] as number)}`)).filter(Boolean).join(' ');
   const step = Math.ceil(pts.length / 8);
-  const yTicks = [0, Math.round(max / 2), max];
+  const yTicks = [...new Set([0, Math.round(max / 2), max])];
   const last = pts.filter((p) => p.actual !== null).slice(-1)[0];
-  const outOfScope = board.columns.filter((c) => !c.in_scope).map((c) => `${c.name} : ${board.tickets.filter((t) => t.column_id === c.id && t.cap_id === board.active_cap_id).length}`).join(' · ');
+  const outOfScope = board.columns.filter((c) => !c.in_scope).map((c) => `${c.name} : ${board.tickets.filter((t) => t.column_id === c.id && t.cap_id === cap.id).length}`).join(' · ');
 
   return (
     <div className="stack">
       <div className="card chart">
-        <h2>Courbe d'avancement</h2>
-        <p className="small muted">Tickets restants du cap en cours, chaque jour ouvré. <span style={{ color: 'var(--accent)', fontWeight: 700 }}>━ Réel</span>   <span>┄ Rythme idéal</span></p>
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Courbe d'avancement : ${last?.actual ?? board.burndown.total} tickets restants sur ${board.burndown.total}`}>
+        <h2>Courbe d'avancement · {cap.name}</h2>
+        <p className="small muted">Tickets restants du cap, chaque jour ouvré. <span style={{ color: 'var(--accent)', fontWeight: 700 }}>━ Réel</span>   <span>┄ Rythme idéal</span></p>
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Courbe d'avancement de ${cap.name} : ${last?.actual ?? burndown.total} tickets restants sur ${burndown.total}`}>
           <g className="grid">{yTicks.map((v) => <line key={v} x1={L} x2={W - R} y1={y(v)} y2={y(v)} />)}</g>
           {yTicks.map((v) => <text key={`t${v}`} x={L - 8} y={y(v) + 4} textAnchor="end">{v}</text>)}
           {pts.map((p, i) => (i % step === 0 || i === pts.length - 1
@@ -40,8 +45,12 @@ export function PilotageTab({ board }: TabProps) {
         </svg>
       </div>
       <div className="grid">
-        <div className="card"><h3>Aujourd'hui</h3>{last ? <p>{last.actual} tickets restants pour un idéal de {Math.round(last.ideal)}.</p> : <p>Le projet n'a pas encore commencé.</p>}</div>
-        <div className="card"><h3>Charge en cours</h3>
+        {cap.closed_at ? (
+          <div className="card"><h3>Bilan</h3><p>Clôturé le {fmtDate(cap.closed_at)}, {closingGap(cap)} : {plural(cap.done, 'ticket')} fait{cap.done > 1 ? 's' : ''}{cap.left_count ? `, ${cap.left_count} non fait${cap.left_count > 1 ? 's' : ''}` : ''}.</p></div>
+        ) : (
+          <div className="card"><h3>Aujourd'hui</h3>{last ? <p>{last.actual} tickets restants pour un idéal de {Math.round(last.ideal)}.</p> : <p>Ce cap n'a pas encore commencé : il démarre le {fmtDate(pts[0].day)}, avec {plural(burndown.total, 'ticket')} prévu{burndown.total > 1 ? 's' : ''}.</p>}</div>
+        )}
+        <div className="card"><h3>Charge en cours, tout le projet</h3>
           <ul className="small">{board.members.map((m) => {
             const n = board.wip.per_person[m.id] || 0;
             return <li key={m.id}>{m.name} : {n} en cours{n > board.wip.limit && <span className="pill warn" style={{ marginLeft: 6 }}>limite {board.wip.limit}</span>}</li>;
