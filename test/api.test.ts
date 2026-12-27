@@ -310,6 +310,10 @@ test('Caps et backlog : cap en cours, backlog sans date, sortie du cap, clôture
   assert.equal(board.summary.end_date, '2027-06-30', 'la fin prévue est la date du dernier cap');
   assert.equal(board.summary.overrun_days, 79);
   assert.equal(board.caps[1].start_date, '2027-04-13', 'un cap commence au lendemain du précédent');
+  // Pilotage : chaque cap a sa propre courbe, sur ses dates et ses tickets.
+  const [bd1, bd2] = [board.burndowns[cap1.id], board.burndowns[cap2.data.id]];
+  assert.equal(bd1.total, board.caps[0].total); assert.ok(bd1.total > 0); assert.equal(bd1.points.at(-1).day, '2027-04-12');
+  assert.equal(bd2.total, 0); assert.equal(bd2.points[0].day, '2027-04-13'); assert.equal(bd2.points.at(-1).day, '2027-06-30');
   assert.equal((await admin.call('PATCH', `/api/caps/${cap2.data.id}`, { name: 'Cap 2 bis', target_date: '2027-06-30', description: '  Imports et exports EDI  ' })).status, 200, 'date inchangée : pas de nouvelle confirmation');
   assert.equal((await load()).caps.find((x: Json) => x.id === cap2.data.id).description, 'Imports et exports EDI', 'description du cap enregistrée');
 
@@ -512,6 +516,17 @@ test('Courbe : alerte si le réel dépasse l\'idéal 2 jours ouvrés de suite', 
   assert.equal(D.burndown(p, tickets, '2026-12-03').alert, true);
   const good = tickets.map((t, i) => ({ ...t, done_at: i < 5 ? '2026-11-30T10:00:00Z' : null }));
   assert.equal(D.burndown(p, good, '2026-12-03').alert, false);
+});
+
+test('Courbe : un cap clôturé en retard va jusqu\'à sa clôture, l\'idéal reste à zéro après la date cible', () => {
+  const p = { start_date: '2026-11-30', target_date: '2026-12-04', end_date: '2026-12-08', workdays: '1,2,3,4,5', exclude_holidays: 1 };
+  const tickets = ['2026-12-02', '2026-12-08'].map((d) => ({ created_at: '2026-11-30 08:00:00', done_at: `${d}T10:00:00Z`, in_scope: 1 }));
+  const { points } = D.burndown(p, tickets, '2026-12-20');
+  assert.deepEqual(points.map((x) => x.actual), [2, 2, 1, 1, 1, 1, 0]);
+  assert.deepEqual(points.map((x) => x.ideal), [2, 1.5, 1, 0.5, 0, 0, 0]);
+  // Clôture un dimanche : ce jour figure sur la courbe, avec les tickets finis le week-end.
+  const dimanche = D.burndown({ ...p, end_date: '2026-12-06' }, [{ ...tickets[1], done_at: '2026-12-06T10:00:00Z' }], '2026-12-20').points.at(-1);
+  assert.deepEqual(dimanche, { day: '2026-12-06', ideal: 0, actual: 0 });
 });
 
 test('Production : contrôle de santé et bêta gratuite (pas de paiement simulé, pas de lecture seule)', async () => {

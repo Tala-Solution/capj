@@ -942,17 +942,17 @@ export function createApp(opts: AppOptions = {}) {
     const tickets = await all<TicketRow>('SELECT * FROM tickets WHERE project_id = ? AND org_id = ? AND deleted_at IS NULL ORDER BY position', p.id, p.org_id);
     const members = await all('SELECT u.id, u.name, m.role FROM members m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? ORDER BY u.name', p.org_id);
     const colById = new Map(columns.map((col) => [col.id, col]));
-    // Caps avec leur avancement ; la courbe porte sur le cap en cours.
+    // Caps avec leur avancement et leur courbe ; l'alerte affichée en tête du projet porte sur le cap en cours.
     const capRows = await projectCaps(p);
     const active = D.activeCap(capRows);
     const caps = capRows.map((cap) => {
       const own = tickets.filter((t) => t.cap_id === cap.id && colById.get(t.column_id)?.in_scope);
       return { ...cap, start_date: D.capStart(p.start_date, capRows, cap.id), total: own.length, done: own.filter((t) => colById.get(t.column_id)?.is_done).length, active: cap.id === active?.id };
     });
-    const bd = active
-      ? D.burndown({ ...p, start_date: D.capStart(p.start_date, capRows, active.id), target_date: active.target_date },
-        tickets.filter((t) => t.cap_id === active.id).map((t) => ({ created_at: t.created_at, done_at: t.done_at, in_scope: colById.get(t.column_id)?.in_scope })), D.todayIso(new Date(now())))
-      : { points: [], total: 0, alert: false };
+    const today = D.todayIso(new Date(now()));
+    const burndowns = Object.fromEntries(caps.map((cap) => [cap.id, D.burndown(
+      { ...p, start_date: cap.start_date, target_date: cap.target_date, end_date: cap.closed_at ? D.closedDay(cap.closed_at) : undefined },
+      tickets.filter((t) => t.cap_id === cap.id).map((t) => ({ created_at: t.created_at, done_at: t.done_at, in_scope: colById.get(t.column_id)?.in_scope })), today)]));
     // Alertes « en cours » (jamais bloquantes).
     const wipCols = new Set(columns.filter((col) => col.is_wip).map((col) => col.id));
     const perPerson: Record<number, number> = {};
@@ -964,7 +964,7 @@ export function createApp(opts: AppOptions = {}) {
     for (const r of await all<{ ticket_id: number; n: number }>('SELECT ticket_id, COUNT(*) n FROM comments WHERE project_id = ? AND org_id = ? GROUP BY ticket_id', p.id, p.org_id)) commentCounts[r.ticket_id] = r.n;
     return {
       project: { ...p, archived: !!p.archived, exclude_holidays: !!p.exclude_holidays },
-      summary: await projectSummary(p), burndown: bd, caps, active_cap_id: active?.id ?? null, columns, tickets, members,
+      summary: await projectSummary(p), burndowns, caps, active_cap_id: active?.id ?? null, columns, tickets, members,
       domains: await all('SELECT * FROM domains WHERE project_id = ? AND org_id = ? ORDER BY name', p.id, p.org_id),
       types: await all('SELECT * FROM ticket_types WHERE project_id = ? AND org_id = ? ORDER BY id', p.id, p.org_id),
       wip: { per_person: perPerson, limit: p.wip_per_person },

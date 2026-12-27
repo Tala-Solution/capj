@@ -150,13 +150,17 @@ export function daysUntil(targetIso: string, today: string): number {
 // tickets : [{ created_at, done_at, in_scope }] ; renvoie restants réels / idéal par jour ouvré.
 export interface BurndownTicket { created_at: string; done_at: string | null; in_scope: number | undefined }
 export interface BurndownPoint { day: string; ideal: number; actual: number | null }
-export function burndown(project: WorkCalendar & { start_date: string; target_date: string }, tickets: BurndownTicket[], today = todayIso()) {
-  const days = workdaysBetween(project.start_date, project.target_date, project);
+// end_date : jour de clôture d'un cap. La courbe va jusqu'à ce jour, même après la date cible (l'idéal y reste à zéro)
+// ou un jour non ouvré : les tickets finis ce jour-là comptent.
+export function burndown(project: WorkCalendar & { start_date: string; target_date: string; end_date?: string }, tickets: BurndownTicket[], today = todayIso()) {
+  const end = project.end_date && project.end_date > project.target_date ? project.end_date : project.target_date;
+  const days = workdaysBetween(project.start_date, end, project);
+  if (end === project.end_date && end >= project.start_date && days.at(-1) !== end) days.push(end);
   const scope = tickets.filter((t) => t.in_scope);
   const total = scope.length;
-  const n = days.length;
+  const n = days.filter((d) => d <= project.target_date).length; // l'idéal atteint zéro à la date cible
   const points: BurndownPoint[] = days.map((day, i) => {
-    const ideal = n > 1 ? +(total * (1 - i / (n - 1))).toFixed(2) : 0;
+    const ideal = n > 1 && i < n ? +(total * (1 - i / (n - 1))).toFixed(2) : 0;
     let actual: number | null = null;
     if (day <= today) {
       // Périmètre actuel : un ticket ajouté en cours de route est compté dès le premier jour,
@@ -174,7 +178,7 @@ export function burndown(project: WorkCalendar & { start_date: string; target_da
 
 // ---------- Caps ----------
 // Un projet avance par caps successifs. Le cap en cours est le premier non clôturé, dans l'ordre des dates :
-// c'est lui qui donne le compte à rebours et la courbe d'avancement.
+// c'est lui qui donne le compte à rebours et l'alerte de la courbe d'avancement.
 export interface CapLike { id: number; target_date: string; closed_at: string | Date | null }
 export function sortCaps<T extends CapLike>(caps: T[]): T[] {
   return [...caps].sort((a, b) => a.target_date.localeCompare(b.target_date) || a.id - b.id);
