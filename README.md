@@ -107,6 +107,15 @@ Les pages publiques (accueil, produit, tarifs, guides et outils gratuits, pages 
 - **Modèles Excel** (`web/public/modeles`) : générés par `scripts/modeles-excel.py`.
 - `npm run dev` ne prépare pas ces pages : le navigateur les affiche quand même. Pour voir le HTML servi, lancer `npm run build` puis `npm start`.
 
+## Surveillance (PostHog)
+
+Mesure de l'usage et suivi des erreurs. **Tout est coupé tant que `POSTHOG_CLE` est vide** dans `server/posthog.ts`. Pour activer : y coller la clé de projet (`phc_…`, publique) d'un compte PostHog en région Union européenne, puis pousser sur `main`.
+
+- **Navigateur, seulement après accord dans le bandeau** (`web/src/mesure.ts`) : pages vues, actions clés (liste `ACTIONS`), erreurs de l'interface. Ni nom, ni e-mail, ni titre, ni contenu, ni paramètre d'adresse. Rien n'est envoyé depuis `localhost`.
+- **Serveur, en production** (`server/surveillance.ts`) : erreurs 500, tâches planifiées, connecteur et arrêts imprévus, sans donnée d'utilisateur.
+- Bandeau, lien « Gérer mes cookies » et pages légales suivent la clé : ils apparaissent ou changent avec elle.
+- **Ajouter une donnée mesurée** : vérifier que la page Confidentialité (`Legal.tsx`) la décrit.
+
 ## Structure
 
 Tout le projet est en **TypeScript**. Le serveur n'a pas d'étape de compilation : Node exécute les fichiers `.ts` directement ; `npm run typecheck` vérifie les types.
@@ -118,6 +127,7 @@ server/domain.ts   offres, modèles, jours ouvrés et fériés, courbe d'avancem
 server/mcp.ts      connecteur MCP (Claude, ChatGPT) : outils de gestion des tickets, sur /mcp
 server/oauth.ts    autorisation OAuth du connecteur (jetons, connexions)
 server/http.ts     routeur, cookies, en-têtes de sécurité, fichiers statiques
+server/posthog.ts  réglages PostHog (clé publique) ; surveillance.ts : envoi des erreurs du serveur
 server/mailer.ts   envoi des e-mails (SMTP)
 server/types.ts    types des tables et du contexte d'une requête
 db/schema.sql      schéma des tables ; db/create-db.sql : rôle et bases

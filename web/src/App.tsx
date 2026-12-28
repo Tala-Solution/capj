@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { api } from './api';
 import { Layout, NotFound } from './Layout';
+import { identifier, pageVue } from './mesure';
 import { navigate, useLocation } from './router';
 import { SessionContext, type Session } from './session';
 import type { MeResponse } from './types';
@@ -53,6 +54,7 @@ export function App({ prepare = false }: { prepare?: boolean }) {
 
   const load = useCallback(async () => {
     const r = await api<MeResponse>('GET', '/api/me');
+    identifier(r);
     setSession({ me: r.user, org: r.org ?? null, orgs: r.orgs ?? [], dev: !!r.dev });
     // Thème clair par défaut (pages publiques comprises).
     document.documentElement.dataset.theme = r.user?.theme || 'clair';
@@ -63,6 +65,8 @@ export function App({ prepare = false }: { prepare?: boolean }) {
     const k = loc.key;
     load().then(() => setLoadedKey(k), (e: Error) => setError(e.message));
   }, [loc.key, load]);
+
+  useEffect(() => { pageVue(loc.pathname); }, [loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Messages de retour après le lien de confirmation d'e-mail.
   useEffect(() => {

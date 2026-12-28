@@ -1,6 +1,8 @@
 // Profil : nom, thème, notifications par e-mail, mot de passe.
 import { api } from '../api';
+import { GererMesure } from '../Consentement';
 import { Layout } from '../Layout';
+import { MESURE_ACTIVE } from '../mesure';
 import { useSession } from '../session';
 import { ConnectorCard } from './Connector';
 import { Button, checked, Field, Form, useToast, val } from '../ui';
@@ -34,6 +36,13 @@ export function ProfilePage() {
           </Form>
         </div>
         <ConnectorCard />
+        {MESURE_ACTIVE && (
+          <div className="card">
+            <h2>Mesure d'usage</h2>
+            <p>Avec votre accord, CapJ mesure l'usage du site et ses erreurs. Le contenu de vos projets n'est jamais transmis.</p>
+            <GererMesure />
+          </div>
+        )}
         <div className="card">
           <h2>Mot de passe</h2>
           <Form onSubmit={async (f) => {

@@ -10,6 +10,8 @@ RUN npm ci
 COPY tsconfig.json vite.config.ts ./
 COPY web ./web
 COPY scripts/prerender.ts ./scripts/
+# Réglages PostHog, partagés avec l'interface
+COPY server/posthog.ts ./server/
 RUN npm run build
 
 FROM node:22-alpine

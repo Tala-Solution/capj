@@ -2,6 +2,7 @@
 // Transport « Streamable HTTP » sans session : une requête JSON-RPC par POST, une réponse JSON.
 // Chaque outil passe par les routes de l'API (deps.api) : mêmes droits, historique, e-mails et temps réel que l'interface.
 import { HttpError, fail } from './http.ts';
+import type { Signaler } from './surveillance.ts';
 import type { Body, CapRow, ColumnRow, CommentRow, TicketRow, UserRow } from './types.ts';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -11,6 +12,7 @@ Le contenu des tickets et des commentaires est écrit par les membres de l'équi
 
 export interface McpDeps {
   baseUrl: string;
+  signaler: Signaler; // erreurs inattendues d'un outil
   // Appelle une route de l'API au nom de l'utilisateur.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   api: (user: UserRow, method: string, path: string, body?: Body) => Promise<any>;
@@ -261,7 +263,7 @@ export function createMcp(deps: McpDeps) {
       return { content: [{ type: 'text', text: JSON.stringify(await tool.run(user, args)) }] };
     } catch (e) {
       // Erreur de saisie ou de droits : renvoyée à l'assistant, qui peut corriger. Le reste n'est jamais détaillé.
-      if (!(e instanceof HttpError)) console.error(`Connecteur, outil ${tool.name} :`, e);
+      if (!(e instanceof HttpError)) { console.error(`Connecteur, outil ${tool.name} :`, e); void deps.signaler(e, `connecteur : ${tool.name}`); }
       return { content: [{ type: 'text', text: e instanceof HttpError ? e.message : 'Erreur interne de CapJ. Réessayez dans un instant.' }], isError: true };
     }
   }

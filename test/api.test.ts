@@ -9,6 +9,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../server/app.ts';
 import * as D from '../server/domain.ts';
+import { creerSignalement } from '../server/surveillance.ts';
 import { signWebhook, StripeError, type StripeClient, type StripeObject } from '../server/stripe.ts';
 
 // Réponses JSON lues librement dans les tests.
@@ -901,4 +902,37 @@ test('Pages publiques : HTML préparé, écrans de l\'application non indexés, 
     await new Promise<void>((r) => { site.server.closeAllConnections(); site.server.close(() => r()); });
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('Surveillance : une erreur 500 est signalée avec sa route, sans jeton ni donnée saisie ; un refus ne l\'est pas', async () => {
+  const signales: { erreur: unknown; origine: string }[] = [];
+  const site = createApp({ databaseUrl: process.env.DATABASE_URL_TEST, dev: true, quiet: true, mailer: null, signaler: async (erreur, origine) => { signales.push({ erreur, origine }); } });
+  await new Promise<void>((r) => site.server.listen(0, r));
+  const url = `http://localhost:${(site.server.address() as AddressInfo).port}`;
+  const journal = console.error;
+  try {
+    assert.equal((await fetch(`${url}/api/org`)).status, 401);
+    assert.equal(signales.length, 0);
+    console.error = () => {};
+    await site.db.close(); // base injoignable
+    assert.equal((await fetch(`${url}/api/invitations/jeton-secret`)).status, 500);
+    assert.deepEqual(signales.map((s) => s.origine), ['GET /api/invitations/:token']);
+  } finally {
+    console.error = journal;
+    await new Promise<void>((r) => { site.server.closeAllConnections(); site.server.close(() => r()); });
+  }
+
+  const envois: { url: string; corps: Json }[] = [];
+  const faux = (async (u: string, o: RequestInit) => { envois.push({ url: u, corps: JSON.parse(String(o.body)) }); return new Response('{}'); }) as unknown as typeof fetch;
+  await creerSignalement('', faux)(new Error('x'), 'GET /');
+  assert.equal(envois.length, 0, 'aucun envoi sans clé');
+  await creerSignalement('phc_test', faux)(new Error('invalid input "Marie Dupont" pour marie@exemple.fr'), 'GET /api/me');
+  const { corps } = envois[0];
+  assert.equal(envois[0].url, 'https://eu.i.posthog.com/i/v0/e/');
+  assert.equal(corps.event, '$exception');
+  assert.equal(corps.properties.$process_person_profile, false);
+  assert.doesNotMatch(JSON.stringify(corps), /Marie|marie@/);
+  const { frames } = corps.properties.$exception_list[0].stacktrace;
+  assert.match(frames.at(-1).filename, /^test\/api\.test\.ts$/);
+  assert.equal(frames.at(-1).in_app, true);
 });

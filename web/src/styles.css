@@ -954,3 +954,13 @@ button.icon.supprimer:hover { background: var(--danger-soft); border-color: var(
 .logo-choix img { width: 96px; height: 64px; object-fit: contain; }
 .logo-choix.choisi { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .logo-picker > .lien-danger { align-self: flex-start; padding: 0; }
+
+/* Bandeau de consentement à la mesure d'usage (Consentement.tsx) */
+.consentement { position: fixed; z-index: 90; right: 16px; bottom: 16px; width: min(440px, calc(100vw - 32px)); padding: 18px 20px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--rayon-carte); box-shadow: 0 12px 40px rgba(10, 37, 64, .18); font-size: .9375rem; }
+.consentement p { margin: 0 0 14px; }
+.consentement a { color: var(--accent); }
+.consentement-choix { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.consentement-choix button { justify-content: center; }
+button.lien-mesure { border: 0; background: none; padding: 4px 0; font: inherit; font-weight: inherit; color: inherit; cursor: pointer; }
+button.lien-mesure:hover { color: var(--accent); background: none; }
+.legal button.lien-mesure, .card button.lien-mesure { color: var(--accent); text-decoration: underline; }

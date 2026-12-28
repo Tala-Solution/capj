@@ -14,6 +14,7 @@ import { createStripe, invoiceSubscription, StripeError, subPeriodEnd, verifyWeb
 import { createFileStore, sniffImage } from './storage.ts';
 import { setupOAuth } from './oauth.ts';
 import { createMcp } from './mcp.ts';
+import { creerSignalement, type Signaler } from './surveillance.ts';
 import type {
   AttachmentRow, Body, CapRow, ColumnRow, CommentRow, Ctx, DecisionRow, DomainRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
   InvoiceRow, LoginAttemptRow, ResetTokenRow, Role, SessionRow, TicketRow, UserRow,
@@ -35,6 +36,7 @@ export interface AppOptions {
   stripe?: StripeClient;          // client Stripe de remplacement (tests)
   logoFetch?: ResourceGetter;     // lecture des sites pour la recherche de logo (tests)
   stripeWebhookSecret?: string;   // secret de signature des webhooks (sinon STRIPE_WEBHOOK_SECRET)
+  signaler?: Signaler; // suivi des erreurs (PostHog) : actif par défaut en production
   jobs?: boolean; // tâches planifiées (résumé quotidien) : actives par défaut en production
 }
 // Contexte d'une requête après vérification des droits.
@@ -63,6 +65,7 @@ const TRASH_MS = 30 * DAY;                // corbeille des projets
 export function createApp(opts: AppOptions = {}) {
   const dev = opts.dev ?? process.env.NODE_ENV !== 'production';
   const baseUrl = opts.baseUrl || process.env.APP_URL || 'http://localhost:3000';
+  const signaler: Signaler = opts.signaler ?? creerSignalement(dev ? '' : undefined);
   const now = opts.now || (() => Date.now());
   const envPaiement = ['demo', 'beta', 'stripe'].includes(String(process.env.PAIEMENT)) ? process.env.PAIEMENT as 'demo' | 'beta' | 'stripe' : null;
   const paiement: 'demo' | 'beta' | 'stripe' = opts.paiement ?? envPaiement ?? (dev ? 'demo' : 'beta');
@@ -1626,6 +1629,7 @@ export function createApp(opts: AppOptions = {}) {
   const internalCtx = (user: UserRow, params: Record<string, string> = {}, body: Body = {}): Ctx =>
     ({ req: undefined as never, res: undefined as never, params, query: new URLSearchParams(), user, body });
   const mcp = createMcp({
+    signaler,
     baseUrl: oauth.issuer,
     async api(user, method, path, body) {
       const m = router.match(method, path) ?? fail(404, 'Route inconnue.');
@@ -1786,9 +1790,11 @@ export function createApp(opts: AppOptions = {}) {
       }
       return serveStatic(publicDir, req, res, pathname);
     }
+    let route = pathname; // modèle de la route (« /api/projects/:id »), sans identifiant ni jeton
     try {
       const m = router.match(req.method ?? 'GET', pathname);
       if (!m) fail(404, 'Route inconnue.');
+      route = m.pattern;
       for (const k of ['id', 'userId']) if (k in m.params && !/^\d{1,9}$/.test(m.params[k])) fail(404, 'Élément introuvable.');
       // Protection CSRF : toute écriture doit venir de notre interface (en-tête personnalisé + JSON).
       const webhook = req.method === 'POST' && pathname === '/api/stripe/webhook'; // signé par Stripe, vérifié dans la route
@@ -1809,11 +1815,13 @@ export function createApp(opts: AppOptions = {}) {
     } catch (e) {
       if (e instanceof HttpError) return sendJson(res, e.status, { error: e.message, ...(e.extra || {}) });
       console.error(e);
+      void signaler(e, `${req.method} ${route}`);
       sendJson(res, 500, { error: 'Erreur interne. Réessayez dans un instant.' });
     }
   });
 
-  const timer = setInterval(() => purgeTrash().catch((e) => console.error('Purge corbeille :', e)), 6 * 3600 * 1000);
+  const echecTache = (nom: string) => (e: unknown) => { console.error(`${nom} :`, e); void signaler(e, `tâche : ${nom}`); };
+  const timer = setInterval(() => purgeTrash().catch(echecTache('Purge corbeille')), 6 * 3600 * 1000);
   timer.unref();
   // Résumé quotidien : une fois par jour, à partir de 7 h (heure de Paris). La table job_runs garantit
   // un seul envoi par jour, même si le serveur redémarre.
@@ -1823,21 +1831,21 @@ export function createApp(opts: AppOptions = {}) {
     if (hour < 7) return;
     one<{ day: string }>("INSERT INTO job_runs (name, day) VALUES ('resume-quotidien', ?) ON CONFLICT DO NOTHING RETURNING day", D.todayIso(new Date(now())))
       .then((r) => (r ? dailyDigest().then((n) => console.log(`📨 Résumé quotidien : ${n} e-mail(s).`)) : undefined))
-      .catch((e) => console.error('Résumé quotidien :', e));
+      .catch(echecTache('Résumé quotidien'));
     one<{ day: string }>("INSERT INTO job_runs (name, day) VALUES ('abonnements', ?) ON CONFLICT DO NOTHING RETURNING day", D.todayIso(new Date(now())))
       .then((r) => (r ? billingJobs().then((n) => console.log(`💳 Abonnements : ${n.notices} rappel(s), ${n.renewed} renouvellement(s), ${n.ended} fin(s), ${n.warned} avertissement(s), ${n.purged} suppression(s).`)) : undefined))
-      .catch((e) => console.error('Abonnements :', e));
+      .catch(echecTache('Abonnements'));
   }, 10 * 60 * 1000) : null;
   jobTimer?.unref();
   server.on('close', () => { clearInterval(timer); if (jobTimer) clearInterval(jobTimer); for (const set of streams.values()) for (const c of set) c.res.end(); db.close().catch(() => {}); });
 
-  return { server, db, mailer, purgeTrash, dailyDigest, billingJobs };
+  return { server, db, mailer, signaler, purgeTrash, dailyDigest, billingJobs };
 }
 
 // Lancement direct : « node server/app.ts » (Node exécute le TypeScript sans compilation).
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000;
-  const { server, db, mailer } = createApp({ secureCookies: process.env.NODE_ENV === 'production' });
+  const { server, db, mailer, signaler } = createApp({ secureCookies: process.env.NODE_ENV === 'production' });
   if (mailer) {
     mailer.verify()
       .then(() => console.log(`✉️  Envoi d'e-mails actif (expéditeur : ${mailer.from}).`))
@@ -1846,6 +1854,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   db.migrate() // crée les tables manquantes (idempotent)
     .then(() => server.listen(port, () => console.log(`CapJ démarré sur http://localhost:${port}`)))
     .catch((e: Error) => { console.error('Connexion à PostgreSQL impossible :', e.message); process.exit(1); });
+  // Erreur non prévue : signalée, puis arrêt comme Node le ferait seul (Docker relance le serveur).
+  process.on('uncaughtException', (e) => {
+    console.error(e);
+    void signaler(e, 'arrêt du serveur').finally(() => process.exit(1));
+  });
   // Arrêt propre (docker stop, redéploiement) : on ferme les connexions, puis la base.
   const stop = (signal: string) => {
     console.log(`${signal} reçu : arrêt de CapJ…`);

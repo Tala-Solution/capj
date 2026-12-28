@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { POSTHOG_CLE, POSTHOG_FICHIERS, POSTHOG_HOTE } from './posthog.ts';
 import type { Body, Handler } from './types.ts';
 
 export class HttpError extends Error {
@@ -18,23 +19,23 @@ export function fail(status: number, message: string, extra?: Record<string, unk
   throw new HttpError(status, message, extra);
 }
 
-interface Route { method: string; re: RegExp; keys: string[]; handler: Handler }
+interface Route { method: string; pattern: string; re: RegExp; keys: string[]; handler: Handler }
 export class Router {
   routes: Route[] = [];
   add(method: string, pattern: string, handler: Handler): void {
     // '/api/projects/:id' -> /^\/api\/projects\/([^/]+)$/
     const keys: string[] = [];
     const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k: string) => { keys.push(k); return '([^/]+)'; }) + '$');
-    this.routes.push({ method, re, keys, handler });
+    this.routes.push({ method, pattern, re, keys, handler });
   }
-  match(method: string, pathname: string): { handler: Handler; params: Record<string, string> } | null {
+  match(method: string, pathname: string): { handler: Handler; pattern: string; params: Record<string, string> } | null {
     for (const r of this.routes) {
       if (r.method !== method) continue;
       const m = r.re.exec(pathname);
       if (m) {
         const params: Record<string, string> = {};
         r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); });
-        return { handler: r.handler, params };
+        return { handler: r.handler, pattern: r.pattern, params };
       }
     }
     return null;
@@ -94,7 +95,7 @@ export const SECURITY_HEADERS: Record<string, string> = {
   // HTTPS obligatoire pendant un an (ignoré par les navigateurs tant que le site est servi en HTTP, donc sans effet en local).
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'" + (POSTHOG_CLE ? ` ${POSTHOG_HOTE} ${POSTHOG_FICHIERS}` : ''),
 };
 
 export function sendJson(res: ServerResponse, status: number, data: unknown, headers: Record<string, string> = {}): void {

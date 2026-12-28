@@ -1,4 +1,5 @@
 // Appels à l'API CapJ. L'en-tête X-Requested-With est exigé par le serveur (protection CSRF).
+import { actionReussie } from './mesure';
 
 export class ApiError extends Error {
   status: number;
@@ -19,6 +20,7 @@ export async function api<T = unknown>(method: string, url: string, body?: unkno
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(data.error || 'Erreur', res.status, data.code);
+  actionReussie(method, url);
   return data as T;
 }
 
