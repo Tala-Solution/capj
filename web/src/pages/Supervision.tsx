@@ -1,10 +1,10 @@
-// Supervision de CapJ, réservée à l'équipe (SUPERVISION_EMAILS) : usage, entonnoir, retour des comptes, activité, erreurs.
+// Onglet Supervision de la console propriétaire (Console.tsx) : usage, entonnoir, retour des comptes, activité, erreurs.
 // Données : server/supervision.ts.
 import { useState, type ReactNode } from 'react';
 import { api } from '../api';
-import { ApiErrorPage, Layout } from '../Layout';
+import { Link } from '../router';
 import { pagePublique } from '../seo';
-import { Button, Loading, Pastille, useLoad, useToast } from '../ui';
+import { Button, Loading, useLoad, useToast } from '../ui';
 import { fmtDate, fmtDateTime } from '../util';
 
 interface Total { nom: string; n: number }
@@ -39,7 +39,7 @@ function duree(s: number): string {
 const Tuile = ({ nom, n, note }: { nom: string; n: number; note: string }) => (
   <div className="card s-tuile"><span className="small muted">{nom}</span><b>{nombre(n)}</b><span className="small muted">{note}</span></div>
 );
-const Bloc = ({ titre, aide, children }: { titre: string; aide?: string; children: ReactNode }) => (
+export const Bloc = ({ titre, aide, children }: { titre: string; aide?: string; children: ReactNode }) => (
   <section className="card s-bloc"><h2>{titre}</h2>{aide && <p className="small muted">{aide}</p>}{children}</section>
 );
 const Vide = ({ children }: { children: ReactNode }) => <p className="muted">{children}</p>;
@@ -79,116 +79,113 @@ function Classement({ lignes, max, droite }: { lignes: Total[]; max?: number; dr
   );
 }
 
-export function SupervisionPage() {
+export function SupervisionTab() {
   const [jours, setJours] = useState(30);
   const { toast, showError } = useToast();
   const { data: b, error, reload } = useLoad(() => api<Bilan>('GET', `/api/supervision?jours=${jours}`), [jours]);
-  if (error) return <ApiErrorPage error={error} />;
-  if (!b) return <Layout active="supervision"><Loading /></Layout>;
+  if (error) return <div className="error">{error.message}</div>;
+  if (!b) return <Loading />;
   const regler = async (id: number) => {
     try { await api('POST', `/api/supervision/erreurs/${id}/regler`); toast('Erreur classée. Si elle revient, vous serez alerté.'); } catch (e) { showError(e); }
     reload();
   };
   const tester = async () => {
-    try { toast(`E-mail de test envoyé à ${(await api<{ email: string }>('POST', '/api/supervision/alerte-test')).email}.`); } catch (e) { showError(e); }
+    try { toast(`E-mail de test envoyé à ${(await api<{ emails: string[] }>('POST', '/api/supervision/alerte-test')).emails.join(', ')}.`); } catch (e) { showError(e); }
   };
   return (
-    <Layout active="supervision">
-      <div className="stack supervision">
-        <div className="row s-tete">
-          <div><Pastille>Équipe CapJ</Pastille><h1>Supervision</h1></div>
-          <span className="spacer" />
-          <label className="row small">Période
-            <select value={jours} onChange={(e) => setJours(Number(e.target.value))} style={{ width: 'auto' }}>
-              <option value={7}>7 jours</option><option value={30}>30 jours</option><option value={90}>90 jours</option>
-            </select>
-          </label>
-        </div>
+    <div className="stack supervision">
+      <div className="row s-tete">
+        <span className="spacer" />
+        <label className="row small">Période
+          <select value={jours} onChange={(e) => setJours(Number(e.target.value))} style={{ width: 'auto' }}>
+            <option value={7}>7 jours</option><option value={30}>30 jours</option><option value={90}>90 jours</option>
+          </select>
+        </label>
+      </div>
 
-        <div className="s-tuiles">
-          <Tuile nom="Comptes actifs" n={b.totaux.actifs} note={`sur 7 jours, parmi ${nombre(b.totaux.comptes)}`} />
-          {b.mesure_ecrans && <Tuile nom="Visites" n={b.totaux.visites} note={`arrivées sur le site en ${b.jours} jours`} />}
-          {b.mesure_ecrans && <Tuile nom="Écrans vus" n={b.totaux.vues} note={`en ${b.jours} jours`} />}
-          <Tuile nom="Erreurs à traiter" n={b.totaux.erreurs} note="différentes" />
-        </div>
+      <div className="s-tuiles">
+        <Tuile nom="Comptes actifs" n={b.totaux.actifs} note={`sur 7 jours, parmi ${nombre(b.totaux.comptes)}`} />
+        {b.mesure_ecrans && <Tuile nom="Visites" n={b.totaux.visites} note={`arrivées sur le site en ${b.jours} jours`} />}
+        {b.mesure_ecrans && <Tuile nom="Écrans vus" n={b.totaux.vues} note={`en ${b.jours} jours`} />}
+        <Tuile nom="Erreurs à traiter" n={b.totaux.erreurs} note="différentes" />
+      </div>
 
-        <Bloc titre="Erreurs" aide={`Alertes par e-mail à ${b.alertes.join(', ')} : à la première apparition, puis une fois par jour tant que l'erreur continue.`}>
-          {b.erreurs.length === 0 ? <Vide>Aucune erreur à traiter.</Vide> : (
-            <ul className="s-erreurs">
-              {b.erreurs.map((e) => (
-                <li key={e.id}>
-                  <details>
-                    <summary><b>{e.type}</b> {e.message}<span className="small muted">{e.source === 'serveur' ? 'Serveur' : 'Navigateur'} · {e.origine} · {nombre(e.n)} fois · dernière le {instant(e.derniere)}</span></summary>
-                    <p className="small muted">Première apparition le {instant(e.premiere)}</p>
-                    {e.pile && <pre>{e.pile}</pre>}
-                  </details>
-                  <Button small onClick={() => regler(e.id)}>Réglée</Button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div><Button small onClick={tester}>Envoyer une alerte de test</Button></div>
+      <Bloc titre="Erreurs" aide={`Alertes par e-mail à ${b.alertes.join(', ')} : à la première apparition, puis une fois par jour tant que l'erreur continue.`}>
+        {b.erreurs.length === 0 ? <Vide>Aucune erreur à traiter.</Vide> : (
+          <ul className="s-erreurs">
+            {b.erreurs.map((e) => (
+              <li key={e.id}>
+                <details>
+                  <summary><b>{e.type}</b> {e.message}<span className="small muted">{e.source === 'serveur' ? 'Serveur' : 'Navigateur'} · {e.origine} · {nombre(e.n)} fois · dernière le {instant(e.derniere)}</span></summary>
+                  <p className="small muted">Première apparition le {instant(e.premiere)}</p>
+                  {e.pile && <pre>{e.pile}</pre>}
+                </details>
+                <Button small onClick={() => regler(e.id)}>Réglée</Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div><Button small onClick={tester}>Envoyer une alerte de test</Button></div>
+      </Bloc>
+
+      {b.mesure_ecrans ? (
+        <Bloc titre="Écrans vus par jour" aide="Totaux anonymes, sans les comptes de l'équipe CapJ."><Barres jours={b.par_jour} /></Bloc>
+      ) : <p className="notice">La mesure des écrans consultés est coupée : les visites, les écrans vus et le temps passé ne sont pas comptés. <Link href="/console/reglages">Ouvrir les réglages</Link></p>}
+
+      <div className="s-deux">
+        <Bloc titre="De l'inscription à l'offre payante" aide={`Comptes créés en ${b.jours} jours et étape atteinte à ce jour.`}>
+          <Classement lignes={b.entonnoir} max={b.entonnoir[0].n} droite={(l, i) => (i ? pct(l.n, b.entonnoir[0].n) : '')} />
         </Bloc>
-
-        {b.mesure_ecrans ? (
-          <Bloc titre="Écrans vus par jour" aide="Totaux anonymes, sans les comptes de l'équipe CapJ."><Barres jours={b.par_jour} /></Bloc>
-        ) : <p className="notice">La mesure des écrans consultés n'est pas activée : les visites, les écrans vus et le temps passé ne sont pas comptés.</p>}
-
-        <div className="s-deux">
-          <Bloc titre="De l'inscription à l'offre payante" aide={`Comptes créés en ${b.jours} jours et étape atteinte à ce jour.`}>
-            <Classement lignes={b.entonnoir} max={b.entonnoir[0].n} droite={(l, i) => (i ? pct(l.n, b.entonnoir[0].n) : '')} />
-          </Bloc>
-          <Bloc titre="Actions clés" aide="Depuis l'interface, Claude ou ChatGPT.">
-            {b.actions.length ? <Classement lignes={b.actions} /> : <Vide>Aucune action sur la période.</Vide>}
-          </Bloc>
-          {b.mesure_ecrans && (
-            <Bloc titre="Écrans les plus consultés" aide="Le temps est une moyenne par écran ouvert, estimée quand il est visible.">
-              {b.ecrans.length ? (
-                <div style={{ overflowX: 'auto' }}><table className="list">
-                  <thead><tr><th>Écran</th><th className="s-nombre">Vues</th><th className="s-nombre">Temps moyen</th></tr></thead>
-                  <tbody>{b.ecrans.map((e) => <tr key={e.ecran}><td>{nomEcran(e.ecran)}</td><td className="s-nombre">{nombre(e.vues)}</td><td className="s-nombre">{duree(e.secondes / e.vues)}</td></tr>)}</tbody>
-                </table></div>
-              ) : <Vide>Aucun écran vu sur la période.</Vide>}
-            </Bloc>
-          )}
-          {b.mesure_ecrans && (
-            <Bloc titre="Provenance des visites">
-              {b.sources.length ? <Classement lignes={b.sources.map((s) => ({ ...s, nom: s.nom === 'direct' ? 'Accès direct' : s.nom }))} /> : <Vide>Aucune visite sur la période.</Vide>}
-              {b.appareils.length > 0 && <p className="small muted">Écrans vus par appareil : {b.appareils.map((a) => `${a.nom} ${pct(a.n, b.totaux.vues)}`).join(', ')}.</p>}
-            </Bloc>
-          )}
-        </div>
-
-        <Bloc titre="Retour des utilisateurs" aide="Part des inscrits d'une semaine qui sont revenus dans CapJ, semaine après semaine. « — » : semaine à venir ou antérieure au début du suivi.">
-          {b.retour.length ? (
-            <div style={{ overflowX: 'auto' }}><table className="list s-retour">
-              <thead><tr><th>Inscrits la semaine du</th><th className="s-nombre">Comptes</th>{Array.from({ length: 8 }, (_, i) => <th key={i} className="s-nombre">S+{i}</th>)}</tr></thead>
-              <tbody>{b.retour.map((r) => (
-                <tr key={r.cohorte}>
-                  <td>{fmtDate(r.cohorte)}</td><td className="s-nombre">{nombre(r.inscrits)}</td>
-                  {r.semaines.map((n, i) => (
-                    <td key={i} className="s-nombre" title={n === null ? undefined : `${n} sur ${r.inscrits}`}
-                      style={n === null ? undefined : { background: `color-mix(in srgb, var(--accent) ${Math.round((Math.min(n, r.inscrits) / r.inscrits) * 40)}%, transparent)` }}>{n === null ? '—' : pct(Math.min(n, r.inscrits), r.inscrits)}</td>
-                  ))}
-                </tr>
-              ))}</tbody>
-            </table></div>
-          ) : <Vide>Aucune inscription ces 8 dernières semaines.</Vide>}
+        <Bloc titre="Actions clés" aide="Depuis l'interface, Claude ou ChatGPT.">
+          {b.actions.length ? <Classement lignes={b.actions} /> : <Vide>Aucune action sur la période.</Vide>}
         </Bloc>
+        {b.mesure_ecrans && (
+          <Bloc titre="Écrans les plus consultés" aide="Le temps est une moyenne par écran ouvert, estimée quand il est visible.">
+            {b.ecrans.length ? (
+              <div style={{ overflowX: 'auto' }}><table className="list">
+                <thead><tr><th>Écran</th><th className="s-nombre">Vues</th><th className="s-nombre">Temps moyen</th></tr></thead>
+                <tbody>{b.ecrans.map((e) => <tr key={e.ecran}><td>{nomEcran(e.ecran)}</td><td className="s-nombre">{nombre(e.vues)}</td><td className="s-nombre">{duree(e.secondes / e.vues)}</td></tr>)}</tbody>
+              </table></div>
+            ) : <Vide>Aucun écran vu sur la période.</Vide>}
+          </Bloc>
+        )}
+        {b.mesure_ecrans && (
+          <Bloc titre="Provenance des visites">
+            {b.sources.length ? <Classement lignes={b.sources.map((s) => ({ ...s, nom: s.nom === 'direct' ? 'Accès direct' : s.nom }))} /> : <Vide>Aucune visite sur la période.</Vide>}
+            {b.appareils.length > 0 && <p className="small muted">Écrans vus par appareil : {b.appareils.map((a) => `${a.nom} ${pct(a.n, b.totaux.vues)}`).join(', ')}.</p>}
+          </Bloc>
+        )}
+      </div>
 
-        <Bloc titre="Dernière activité des comptes" aide="Les 200 comptes les plus récemment actifs. Le détail de leur navigation n'est pas enregistré.">
-          <div style={{ overflowX: 'auto' }}><table className="list">
-            <thead><tr><th>Compte</th><th>Organisation</th><th>Inscription</th><th>Dernière activité</th></tr></thead>
-            <tbody>{b.comptes.map((c) => (
-              <tr key={c.id}>
-                <td><div>{c.nom}</div><div className="small muted">{c.email}{c.confirme ? '' : ' (non confirmé)'}</div></td>
-                <td>{c.organisations ?? '—'}</td><td className="small">{fmtDate(c.inscrit_le)}</td>
-                <td className="small">{c.derniere_activite ? instant(c.derniere_activite) : '—'}</td>
+      <Bloc titre="Retour des utilisateurs" aide="Part des inscrits d'une semaine qui sont revenus dans CapJ, semaine après semaine. « — » : semaine à venir ou antérieure au début du suivi.">
+        {b.retour.length ? (
+          <div style={{ overflowX: 'auto' }}><table className="list s-retour">
+            <thead><tr><th>Inscrits la semaine du</th><th className="s-nombre">Comptes</th>{Array.from({ length: 8 }, (_, i) => <th key={i} className="s-nombre">S+{i}</th>)}</tr></thead>
+            <tbody>{b.retour.map((r) => (
+              <tr key={r.cohorte}>
+                <td>{fmtDate(r.cohorte)}</td><td className="s-nombre">{nombre(r.inscrits)}</td>
+                {r.semaines.map((n, i) => (
+                  <td key={i} className="s-nombre" title={n === null ? undefined : `${n} sur ${r.inscrits}`}
+                    style={n === null ? undefined : { background: `color-mix(in srgb, var(--accent) ${Math.round((Math.min(n, r.inscrits) / r.inscrits) * 40)}%, transparent)` }}>{n === null ? '—' : pct(Math.min(n, r.inscrits), r.inscrits)}</td>
+                ))}
               </tr>
             ))}</tbody>
           </table></div>
-        </Bloc>
-      </div>
-    </Layout>
+        ) : <Vide>Aucune inscription ces 8 dernières semaines.</Vide>}
+      </Bloc>
+
+      <Bloc titre="Dernière activité des comptes" aide="Les 200 comptes les plus récemment actifs. Le détail de leur navigation n'est pas enregistré.">
+        <div style={{ overflowX: 'auto' }}><table className="list">
+          <thead><tr><th>Compte</th><th>Organisation</th><th>Inscription</th><th>Dernière activité</th></tr></thead>
+          <tbody>{b.comptes.map((c) => (
+            <tr key={c.id}>
+              <td><div>{c.nom}</div><div className="small muted">{c.email}{c.confirme ? '' : ' (non confirmé)'}</div></td>
+              <td>{c.organisations ?? '—'}</td><td className="small">{fmtDate(c.inscrit_le)}</td>
+              <td className="small">{c.derniere_activite ? instant(c.derniere_activite) : '—'}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      </Bloc>
+    </div>
   );
 }

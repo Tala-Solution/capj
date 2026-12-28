@@ -7,7 +7,7 @@ export interface Session {
   org: CurrentOrg | null;
   orgs: OrgSummary[];
   dev: boolean;
-  supervision: boolean; // équipe CapJ : écran Supervision
+  proprietaire: boolean; // compte propriétaire de CapJ : accès à la console
   refresh: () => Promise<void>;
 }
 

@@ -12,7 +12,7 @@ export interface CurrentOrg {
   id: number; name: string; logo: string | null; role: Role; plan: string;
   sub_status: 'trial' | 'free' | 'active' | 'ended'; trial_ends_at: number; read_only: boolean; // free = offre Gratuit
 }
-export interface MeResponse { user: User | null; orgs?: OrgSummary[]; org?: CurrentOrg | null; dev?: boolean; supervision?: boolean }
+export interface MeResponse { user: User | null; orgs?: OrgSummary[]; org?: CurrentOrg | null; dev?: boolean; proprietaire?: boolean }
 
 export interface ProjectSummary {
   id: number; name: string; description: string; start_date: string; target_date: string; archived: boolean;

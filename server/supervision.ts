@@ -1,7 +1,7 @@
 // Supervision interne : usage de CapJ, activité des comptes, erreurs et alertes par e-mail.
 // Règle : des compteurs, jamais un historique par personne. Un écran vu ajoute 1 à un total du jour ; rien n'est relié
 // à un compte. La seule donnée par compte est la date de sa dernière activité.
-// Accès : comptes listés dans SUPERVISION_EMAILS (équipe CapJ), à ne pas confondre avec les admins des organisations clientes.
+// Affichée dans la console propriétaire. Accès : comptes listés dans SUPERVISION_EMAILS (équipe CapJ), à ne pas confondre avec les admins des organisations clientes.
 import crypto from 'node:crypto';
 import path from 'node:path';
 import type { Db } from './db.ts';
@@ -12,7 +12,8 @@ export type Signaler = (erreur: unknown, origine: string) => Promise<void>;
 export interface SupervisionDeps {
   db: Db;
   now: () => number;
-  emails: string[];                                             // comptes autorisés, qui reçoivent aussi les alertes
+  emails: string[];                                             // comptes propriétaires, exclus des statistiques
+  reglages: () => Promise<{ alertes: string[]; mesure_ecrans: boolean }>; // console propriétaire ; ne doit pas échouer
   baseUrl: string;
   mesureEcrans: boolean;
   estPagePublique: (chemin: string) => boolean;
@@ -79,7 +80,7 @@ function limite(max: number, now: () => number, duree = 60_000): () => boolean {
   };
 }
 
-export function createSupervision({ db, now, emails, baseUrl, mesureEcrans, estPagePublique, envoyer }: SupervisionDeps) {
+export function createSupervision({ db, now, emails, reglages, baseUrl, mesureEcrans, estPagePublique, envoyer }: SupervisionDeps) {
   const { one, all, run } = db;
   const jourDe = (ms = now()) => todayIso(new Date(ms));
   const autorise = (u: UserRow | null): boolean => !!u && !!u.email_verified && emails.includes(u.email.toLowerCase());
@@ -88,10 +89,13 @@ export function createSupervision({ db, now, emails, baseUrl, mesureEcrans, estP
   const HORS_EQUIPE = "NOT (lower(u.email) = ANY(string_to_array(?, ',')))";
 
   // ---------- Alertes ----------
+  // Sans propriétaire déclaré, la supervision est coupée : aucune alerte.
+  const destinataires = async (): Promise<string[]> => { const { alertes } = await reglages(); return emails.length && alertes.length ? alertes : emails; };
   const placeAlerte = limite(MAX_ALERTES_PAR_HEURE, now, 3600_000);
   async function alerter(objet: string, texte: string): Promise<void> {
-    if (!emails.length || !placeAlerte()) return;
-    await Promise.all(emails.map((a) => envoyer(a, objet, texte).catch((e) => console.error('Alerte non envoyée :', (e as Error).message))));
+    const a = await destinataires();
+    if (!a.length || !placeAlerte()) return;
+    await Promise.all(a.map((a) => envoyer(a, objet, texte).catch((e) => console.error('Alerte non envoyée :', (e as Error).message))));
   }
   let basePerdue = -Infinity; // dernière alerte « base injoignable »
 
@@ -107,7 +111,7 @@ export function createSupervision({ db, now, emails, baseUrl, mesureEcrans, estP
     const r = await run('UPDATE erreurs SET alerte_le = ? WHERE id = ? AND (alerte_le IS NULL OR alerte_le < ?)', now(), e.id, now() - RAPPEL_MS);
     if (!r.changes) return;
     await alerter(`CapJ : ${e.n > 1 ? 'une erreur continue' : 'nouvelle erreur'} (${source})`,
-      `${type} : ${message}\n\nOù : ${origine}\nNombre de fois : ${e.n}\n\n${pile.split('\n').slice(0, 5).join('\n')}\n\nDétail : ${baseUrl}/supervision\n\nUne erreur est signalée à sa première apparition, puis une fois par jour tant qu'elle continue.`);
+      `${type} : ${message}\n\nOù : ${origine}\nNombre de fois : ${e.n}\n\n${pile.split('\n').slice(0, 5).join('\n')}\n\nDétail : ${baseUrl}/console/supervision\n\nUne erreur est signalée à sa première apparition, puis une fois par jour tant qu'elle continue.`);
   }
   const placeServeur = limite(120, now);
   const signaler: Signaler = async (erreur, origine) => {
@@ -142,7 +146,7 @@ export function createSupervision({ db, now, emails, baseUrl, mesureEcrans, estP
   }
   const placeEcran = limite(1200, now);
   async function ecran(corps: Record<string, unknown>, user: UserRow | null, agent: string): Promise<void> {
-    if (!mesureEcrans || ROBOT.test(agent) || autorise(user) || !placeEcran()) return;
+    if (!mesureEcrans || ROBOT.test(agent) || autorise(user) || !placeEcran() || !(await reglages()).mesure_ecrans) return;
     const nom = ecranDe(String(corps.chemin ?? ''), !!user);
     if (!nom) return;
     const jour = jourDe(), appareil = appareilDe(agent), connecte = user ? 1 : 0;
@@ -214,8 +218,9 @@ export function createSupervision({ db, now, emails, baseUrl, mesureEcrans, estP
     ]);
     const parJour = new Map(vues.map((v) => [v.jour, Number(v.n)]));
     const depuis = debutRetour?.s ?? semaine;
+    const mesure = mesureEcrans && (await reglages()).mesure_ecrans;
     return {
-      jours, mesure_ecrans: mesureEcrans, alertes: emails,
+      jours, mesure_ecrans: mesure, alertes: await destinataires(),
       totaux: { ...totaux, vues: vues.reduce((s, v) => s + Number(v.n), 0), visites: Number(visites?.n ?? 0) },
       par_jour: Array.from({ length: jours }, (_, i) => { const jour = addDays(debut, i); return { jour, n: parJour.get(jour) ?? 0 }; }),
       ecrans, sources, appareils, actions, comptes, erreurs,
@@ -239,5 +244,5 @@ export function createSupervision({ db, now, emails, baseUrl, mesureEcrans, estP
     await run('DELETE FROM usage_retour WHERE semaine < ?', limiteJour);
     await run('DELETE FROM erreurs WHERE derniere < ?', now() - GARDE_ERREURS_JOURS * JOUR);
   }
-  return { signaler, autorise, action, activite, ecran, erreurNavigateur, bilan, regler, purger, alerter };
+  return { proprietaires: emails, destinataires, signaler, autorise, action, activite, ecran, erreurNavigateur, bilan, regler, purger, alerter };
 }

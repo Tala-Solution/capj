@@ -926,8 +926,8 @@ test('Supervision : accès réservé, compteurs anonymes, entonnoir, retour, err
     assert.equal((await client().call('GET', '/api/supervision')).status, 401);
     assert.equal((await cliente.call('GET', '/api/supervision')).status, 404);
     assert.equal((await cliente.call('POST', '/api/supervision/erreurs/1/regler')).status, 404);
-    assert.equal((await cliente.call('GET', '/api/me')).data.supervision, false);
-    assert.equal((await equipe.call('GET', '/api/me')).data.supervision, true);
+    assert.equal((await cliente.call('GET', '/api/me')).data.proprietaire, false);
+    assert.equal((await equipe.call('GET', '/api/me')).data.proprietaire, true);
     await db.run("UPDATE users SET email_verified = 0 WHERE email = 'equipe@capj.test'");
     assert.equal((await equipe.call('GET', '/api/supervision')).status, 404, 'adresse non confirmée');
     await db.run("UPDATE users SET email_verified = 1 WHERE email = 'equipe@capj.test'");
@@ -978,6 +978,38 @@ test('Supervision : accès réservé, compteurs anonymes, entonnoir, retour, err
     assert.equal((await equipe.call('GET', '/api/supervision')).data.erreurs.length, 0);
     await panne(3);
     assert.equal(courriels.length, 2);
+
+    // Console : réglages réservés aux propriétaires, appliqués tout de suite, sans jamais montrer une clé.
+    const reglages = '/api/console/reglages';
+    assert.equal((await client().call('GET', reglages)).status, 401);
+    assert.equal((await cliente.call('GET', reglages)).status, 404);
+    assert.equal((await cliente.call('PATCH', reglages, { alertes: ['cliente@capj.test'] })).status, 404);
+    for (const faux of [{ alertes: ['pas-une-adresse'] }, { alertes: 'a@b.fr' }, { max_upload_mo: 0 }, { max_upload_mo: 51 }, { mesure_ecrans: 'non' }]) assert.equal((await equipe.call('PATCH', reglages, faux)).status, 400);
+    const cles = { STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY, SMTP_PASS: process.env.SMTP_PASS };
+    process.env.STRIPE_SECRET_KEY = 'sk_live_TRESSECRET'; process.env.SMTP_PASS = 'TRESSECRET';
+    try {
+      const vue = (await equipe.call('GET', reglages)).data;
+      assert.deepEqual(vue.reglages.alertes, []);
+      assert.equal(vue.etat.find((e: Json) => e.nom === 'Clé Stripe').valeur, 'Enregistrée (paiements réels)');
+      assert.doesNotMatch(JSON.stringify(vue), /TRESSECRET/);
+    } finally { for (const [k, v] of Object.entries(cles)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    courriels.length = 0;
+    const enregistre = (await equipe.call('PATCH', reglages, { alertes: [' Astreinte@capj.test ', 'astreinte@capj.test'], max_upload_mo: 1, mesure_ecrans: false })).data;
+    assert.deepEqual(enregistre.reglages, { alertes: ['astreinte@capj.test'], max_upload_mo: 1, mesure_ecrans: false });
+    assert.equal(enregistre.modification.par, 'Équipe');
+    assert.deepEqual((await equipe.call('POST', '/api/supervision/alerte-test')).data.emails, ['astreinte@capj.test']);
+    assert.deepEqual(courriels.map((m) => m.to), ['astreinte@capj.test']);
+    const vues = (await db.one('SELECT SUM(vues) n FROM usage_ecrans'))!.n;
+    await visiteur.call('POST', '/api/mesure', { chemin: '/tarifs' });
+    assert.equal((await db.one('SELECT SUM(vues) n FROM usage_ecrans'))!.n, vues, 'mesure coupée depuis la console');
+    const ticket = (await db.one('SELECT id FROM tickets WHERE project_id = ? LIMIT 1', projet))!.id;
+    assert.equal((await cliente.call('GET', `/api/tickets/${ticket}/attachments`)).data.max_bytes, 1024 * 1024);
+    const envoi = await fetch(`${base}/api/tickets/${ticket}/attachments`, { method: 'POST', headers: { 'X-Requested-With': 'capj', cookie: cliente.cookie }, body: Buffer.alloc(1024 * 1024 + 1) });
+    assert.equal(envoi.status, 413);
+    const ancienne = await fetch(`${base}/supervision`, { redirect: 'manual' });
+    assert.deepEqual([ancienne.status, ancienne.headers.get('location')], [301, '/console/supervision']);
+    assert.equal((await fetch(`${base}/console/reglages`)).status, 200);
+    await db.run('DELETE FROM reglages_console');
 
     // Mesure des écrans coupée : rien n'est enregistré.
     const coupe = ouvrir({ mesureEcrans: false });

@@ -43,7 +43,7 @@ Dans `Tala-Solution/capj` › Settings › **Environments › prod** › Environ
 Variables de l'environnement `prod` :
 - `CAPJ_DOMAIN` = `capj.fr` (voir étape 1) ;
 - `PAIEMENT` = `beta` (accès gratuit) ou `stripe` (paiement en ligne). Vide : la valeur du `.env` du VPS ne change pas ;
-- `SUPERVISION_EMAILS` = adresses des comptes CapJ qui voient l'écran Supervision et reçoivent les alertes, séparées par des virgules. Vide : `zahir@tala-solution.com` (valeur par défaut dans `deploy.yml`).
+- `SUPERVISION_EMAILS` = adresses des comptes propriétaires, qui voient la console (`/console`) et reçoivent les alertes par défaut, séparées par des virgules. Vide : `zahir@tala-solution.com` (valeur par défaut dans `deploy.yml`).
 
 Le domaine, le mode de paiement et les deux secrets Stripe sont réécrits dans `~/capj/.env` à chaque déploiement. Pour en changer, modifier le secret ou la variable sur GitHub, puis relancer le déploiement (Actions › Tests et déploiement › **Run workflow**). Avec `PAIEMENT=stripe`, le déploiement s'arrête avant de toucher au site si un secret Stripe manque ou si la clé n'a pas la forme d'une clé Stripe.
 

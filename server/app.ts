@@ -16,6 +16,7 @@ import { setupOAuth } from './oauth.ts';
 import { createMcp } from './mcp.ts';
 import { MESURE_ECRANS } from './reglages.ts';
 import { createSupervision } from './supervision.ts';
+import { createReglages, etatConfiguration, grilleOffres, MAX_UPLOAD_MO } from './console.ts';
 import type {
   AttachmentRow, Body, CapRow, ColumnRow, CommentRow, Ctx, DecisionRow, DomainRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
   InvoiceRow, LoginAttemptRow, ResetTokenRow, Role, SessionRow, TicketRow, UserRow,
@@ -37,7 +38,7 @@ export interface AppOptions {
   stripe?: StripeClient;          // client Stripe de remplacement (tests)
   logoFetch?: ResourceGetter;     // lecture des sites pour la recherche de logo (tests)
   stripeWebhookSecret?: string;   // secret de signature des webhooks (sinon STRIPE_WEBHOOK_SECRET)
-  supervision?: string[];  // comptes qui voient l'écran Supervision et reçoivent les alertes (sinon SUPERVISION_EMAILS)
+  supervision?: string[];  // comptes propriétaires : console et alertes (sinon SUPERVISION_EMAILS)
   mesureEcrans?: boolean;  // sinon : réglage MESURE_ECRANS
   jobs?: boolean; // tâches planifiées (résumé quotidien) : actives par défaut en production
 }
@@ -53,7 +54,6 @@ interface TicketChanges {
 }
 
 const DAY = 86400000;
-const MAX_UPLOAD = (Number(process.env.MAX_UPLOAD_MB) || 10) * 1024 * 1024; // taille maximale d'une pièce jointe
 const MAX_DESCRIPTION = 200_000;          // caractères de HTML pour une description
 const UPLOAD_ROUTE = /^\/api\/tickets\/\d{1,9}\/attachments$/;
 const SESSION_IDLE_MS = 30 * DAY;         // session expirée après 30 jours d'inactivité
@@ -131,10 +131,13 @@ export function createApp(opts: AppOptions = {}) {
   }
 
   // ---------- Supervision interne (voir server/supervision.ts) ----------
+  const mesureEcrans = opts.mesureEcrans ?? MESURE_ECRANS;
+  const reglages = createReglages({ db, now, validEmail, defauts: { alertes: [], mesure_ecrans: true, max_upload_mo: Number(process.env.MAX_UPLOAD_MB) || 10 } });
+  const maxUpload = async (): Promise<number> => (await reglages.lire()).max_upload_mo * 1024 * 1024; // taille maximale d'une pièce jointe
   const supervision = createSupervision({
-    db, now, baseUrl,
+    db, now, baseUrl, reglages: reglages.lireOuDernier,
     emails: opts.supervision ?? String(process.env.SUPERVISION_EMAILS || '').split(/[,;\s]+/).map((e) => e.toLowerCase()).filter(validEmail),
-    mesureEcrans: opts.mesureEcrans ?? MESURE_ECRANS,
+    mesureEcrans,
     estPagePublique: (chemin) => estPagePublique(publicDir, chemin),
     // Envoi attendu jusqu'au bout : une alerte doit partir même si le serveur s'arrête juste après.
     envoyer: async (a, objet, texte) => { if (mailer) await mailer.send({ to: a, subject: objet, text: texte }); else await sendMail(a, objet, texte); },
@@ -332,7 +335,7 @@ export function createApp(opts: AppOptions = {}) {
       org = { id: o.id, name: o.name, logo: o.logo, role: current.role, plan: o.plan, sub_status: o.sub_status, trial_ends_at: o.trial_ends_at, read_only: isReadOnly(o) };
     }
     const u = await one<UserRow>('SELECT * FROM users WHERE id = ?', me.id);
-    return { user: publicUser(u), orgs, org, dev, supervision: supervision.autorise(me) };
+    return { user: publicUser(u), orgs, org, dev, proprietaire: supervision.autorise(me) };
   });
 
   router.add('PATCH', '/api/me', async (ctx) => {
@@ -1472,7 +1475,7 @@ export function createApp(opts: AppOptions = {}) {
   router.add('GET', '/api/tickets/:id/attachments', async (ctx) => {
     const c = await requireChild<TicketRow>(ctx, 'tickets', ctx.params.id);
     const rows = await all<AttachmentRow & { author_name: string | null }>('SELECT a.*, u.name AS author_name FROM attachments a LEFT JOIN users u ON u.id = a.author_id WHERE a.ticket_id = ? AND a.org_id = ? AND a.inline = 0 ORDER BY a.id', c.row.id, c.project.org_id);
-    return { attachments: rows.map(attachmentInfo), max_bytes: MAX_UPLOAD };
+    return { attachments: rows.map(attachmentInfo), max_bytes: await maxUpload() };
   });
 
   // Envoi : corps brut (le fichier), nom dans l'en-tête X-Filename (encodé), ?inline=1 pour une image collée dans la description.
@@ -1681,25 +1684,40 @@ export function createApp(opts: AppOptions = {}) {
   // Signaux de l'interface : écran consulté (compteur anonyme) et erreur du navigateur.
   router.add('POST', '/api/mesure', async (ctx) => { await supervision.ecran(ctx.body, ctx.user, ctx.req.headers['user-agent'] ?? ''); return { ok: true }; });
   router.add('POST', '/api/mesure/erreur', async (ctx) => { await supervision.erreurNavigateur(ctx.body); return { ok: true }; });
-  // Écran Supervision, réservé à l'équipe CapJ : 404 pour les autres (on ne révèle pas son existence).
-  const requireSupervision = (ctx: Ctx): void => { if (!supervision.autorise(requireUser(ctx))) fail(404, 'Route inconnue.'); };
+  // Console propriétaire (supervision et réglages) : 404 pour les autres comptes (on ne révèle pas son existence).
+  const requireProprietaire = (ctx: Ctx): UserRow => { const u = requireUser(ctx); if (!supervision.autorise(u)) fail(404, 'Route inconnue.'); return u; };
+  const vueReglages = async () => ({
+    reglages: await reglages.lire(), modification: await reglages.derniereModification() ?? null,
+    proprietaires: supervision.proprietaires, mesure_possible: mesureEcrans, max_upload_limite: MAX_UPLOAD_MO, offres: grilleOffres(),
+    // Présence des clés seulement : leur valeur ne sort jamais du serveur.
+    etat: etatConfiguration({
+      baseUrl, paiement, cleStripe: process.env.STRIPE_SECRET_KEY ?? '', secretWebhook: stripeWebhookSecret,
+      expediteur: mailer?.from ?? null, raisonSansMail: mailer ? null : mailerDisabledReason(),
+    }),
+  });
+  router.add('GET', '/api/console/reglages', async (ctx) => { requireProprietaire(ctx); return vueReglages(); });
+  router.add('PATCH', '/api/console/reglages', async (ctx) => {
+    const u = requireProprietaire(ctx);
+    await reglages.modifier(ctx.body, u.id);
+    return vueReglages();
+  });
   router.add('GET', '/api/supervision', async (ctx) => {
-    requireSupervision(ctx);
+    requireProprietaire(ctx);
     const jours = Number(ctx.query.get('jours'));
     return supervision.bilan([7, 30, 90].includes(jours) ? jours : 30);
   });
   router.add('POST', '/api/supervision/erreurs/:id/regler', async (ctx) => {
-    requireSupervision(ctx);
+    requireProprietaire(ctx);
     if (!(await supervision.regler(Number(ctx.params.id)))) fail(404, 'Erreur introuvable.');
     return { ok: true };
   });
   router.add('POST', '/api/supervision/alerte-test', async (ctx) => {
-    requireSupervision(ctx);
-    const { email } = requireUser(ctx);
-    const texte = `Cet e-mail confirme que les alertes de CapJ arrivent bien.\n\nÉcran Supervision : ${baseUrl}/supervision`;
-    if (!mailer) { await sendMail(email, 'CapJ : alerte de test', texte); return { ok: true, email }; }
-    try { await mailer.send({ to: email, subject: 'CapJ : alerte de test', text: texte }); } catch (e) { fail(502, `Envoi impossible : ${explainSmtpError(e, mailer.port)}`); }
-    return { ok: true, email };
+    requireProprietaire(ctx);
+    const emails = await supervision.destinataires();
+    const texte = `Cet e-mail confirme que les alertes de CapJ arrivent bien.\n\nConsole propriétaire : ${baseUrl}/console/supervision`;
+    if (!mailer) { for (const a of emails) await sendMail(a, 'CapJ : alerte de test', texte); return { ok: true, emails }; }
+    try { for (const a of emails) await mailer.send({ to: a, subject: 'CapJ : alerte de test', text: texte }); } catch (e) { fail(502, `Envoi impossible : ${explainSmtpError(e, mailer.port)}`); }
+    return { ok: true, emails };
   });
 
   // Contrôle de santé (Docker, déploiement, surveillance) : le serveur répond et la base aussi.
@@ -1848,7 +1866,7 @@ export function createApp(opts: AppOptions = {}) {
       const ctx = {
         req, res, params: m.params, query: url.searchParams, user: s?.user || null, sid: s?.sid,
         body: req.method === 'GET' || upload || webhook || form ? {} : await readJson(req),
-        raw: upload ? await readRaw(req, MAX_UPLOAD) : webhook || form ? await readRaw(req, 1_000_000) : undefined,
+        raw: upload ? await readRaw(req, await maxUpload()) : webhook || form ? await readRaw(req, 1_000_000) : undefined,
       };
       const result = await m.handler(ctx);
       await supervision.action(req.method ?? 'GET', m.pattern, result, ctx.user);

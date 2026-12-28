@@ -107,12 +107,19 @@ Les pages publiques (accueil, produit, tarifs, guides et outils gratuits, pages 
 - **Modèles Excel** (`web/public/modeles`) : générés par `scripts/modeles-excel.py`.
 - `npm run dev` ne prépare pas ces pages : le navigateur les affiche quand même. Pour voir le HTML servi, lancer `npm run build` puis `npm start`.
 
+## Console propriétaire
+
+Espace **Console** (`/console`), réservé aux comptes propriétaires de CapJ (`SUPERVISION_EMAILS`, adresse confirmée), à ne pas confondre avec les admins des organisations clientes. Deux onglets : Supervision et Réglages.
+
+- **Modifiables dans la console**, appliqués tout de suite (table `reglages_console`, `server/console.ts`) : destinataires des alertes, taille maximale des pièces jointes (`MAX_UPLOAD_MB` donne la valeur par défaut), mesure des écrans.
+- **En lecture seule** : accès à la console, mode de paiement, clés, e-mails et offres. Ils se changent dans l'environnement GitHub `prod` ou dans le code. Les clés et mots de passe ne sont jamais renvoyés, seulement leur présence.
+
 ## Supervision
 
-Écran **Supervision** (`/supervision`), développé dans CapJ, sans service externe : usage, entonnoir de l'inscription à l'offre payante, retour des utilisateurs, dernière activité des comptes, erreurs regroupées et alertes par e-mail.
+Onglet **Supervision** de la console (`/console/supervision`), développé dans CapJ, sans service externe : usage, entonnoir de l'inscription à l'offre payante, retour des utilisateurs, dernière activité des comptes, erreurs regroupées et alertes par e-mail.
 
-- **Accès et alertes** : comptes CapJ listés dans `SUPERVISION_EMAILS` (séparés par des virgules), avec une adresse confirmée. En production, c'est une variable de l'environnement GitHub `prod`. Vide : personne ne voit l'écran et aucune alerte ne part.
-- **Écrans consultés** : `web/src/mesure.ts` envoie un signal à chaque écran ouvert et `server/supervision.ts` incrémente un total du jour, sans cookie, identifiant ni adresse IP. Activée ; se coupe avec `MESURE_ECRANS` dans `server/reglages.ts` ; les pages légales suivent ce réglage.
+- **Accès et alertes** : comptes CapJ listés dans `SUPERVISION_EMAILS` (séparés par des virgules), avec une adresse confirmée. En production, c'est une variable de l'environnement GitHub `prod`. Vide : personne ne voit la console et aucune alerte ne part. Les destinataires des alertes se changent dans la console.
+- **Écrans consultés** : `web/src/mesure.ts` envoie un signal à chaque écran ouvert et `server/supervision.ts` incrémente un total du jour, sans cookie, identifiant ni adresse IP. Activée ; se coupe depuis la console, ou avec `MESURE_ECRANS` dans `server/reglages.ts`, que les pages légales suivent.
 - **Actions clés** : comptées par le serveur (liste `ACTIONS`), y compris depuis Claude et ChatGPT.
 - **Erreurs** : erreurs 500, tâches planifiées, connecteur, arrêts imprévus et erreurs du navigateur, sans lien avec un compte. Conservées 90 jours ; statistiques : 25 mois.
 - **Limite** : si le serveur est arrêté, aucune alerte ne part. Un contrôle externe de `/api/health` reste nécessaire.
@@ -129,6 +136,7 @@ server/domain.ts   offres, modèles, jours ouvrés et fériés, courbe d'avancem
 server/mcp.ts      connecteur MCP (Claude, ChatGPT) : outils de gestion des tickets, sur /mcp
 server/oauth.ts    autorisation OAuth du connecteur (jetons, connexions)
 server/supervision.ts  usage, activité, erreurs et alertes ; reglages.ts : réglages partagés avec l'interface
+server/console.ts  réglages de la console propriétaire et état de la configuration
 server/http.ts     routeur, cookies, en-têtes de sécurité, fichiers statiques
 server/mailer.ts   envoi des e-mails (SMTP)
 server/types.ts    types des tables et du contexte d'une requête

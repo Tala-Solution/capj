@@ -109,7 +109,7 @@ const MIME: Record<string, string> = {
 };
 
 // Écrans de l'application (voir web/src/App.tsx) : servis par la même page vide, que l'interface remplit.
-const ECRANS = /^\/(connexion|inscription|mot-de-passe-oublie|reinitialiser|invitation|autoriser|bienvenue|equipe|abonnement|profil|corbeille|supervision|dev\/mails|projets\/\d+(\/\w+)?)$/;
+const ECRANS = /^\/(connexion|inscription|mot-de-passe-oublie|reinitialiser|invitation|autoriser|bienvenue|equipe|abonnement|profil|corbeille|console(\/(supervision|reglages))?|dev\/mails|projets\/\d+(\/\w+)?)$/;
 
 // Page publique préparée à la compilation (scripts/prerender.ts).
 const fichierPublic = (root: string, pathname: string): string => path.join(root, 'pages', pathname === '/' ? 'index.html' : `${pathname.slice(1)}.html`);
@@ -126,8 +126,8 @@ function pageFor(root: string, req: IncomingMessage, pathname: string): { file: 
   return { file: path.join(root, 'index.html'), status: connue ? 200 : 404, headers: { ...headers, 'X-Robots-Tag': 'noindex' } };
 }
 
-// Pages publiques qui ont changé d'adresse : redirection définitive, pour les liens et les moteurs de recherche.
-const DEPLACEES: Record<string, string> = { '/logiciel-gestion-projet-pme': '/logiciel-gestion-projet' };
+// Pages qui ont changé d'adresse : redirection définitive, pour les liens et les moteurs de recherche.
+const DEPLACEES: Record<string, string> = { '/logiciel-gestion-projet-pme': '/logiciel-gestion-projet', '/supervision': '/console/supervision' };
 
 export function serveStatic(root: string, req: IncomingMessage, res: ServerResponse, pathname: string): void {
   // Une seule adresse par page : « /tarifs/ » renvoie vers « /tarifs » (jamais vers « //autre-site »).

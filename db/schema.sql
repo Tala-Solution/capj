@@ -365,3 +365,11 @@ CREATE TABLE IF NOT EXISTS erreurs (
   alerte_le BIGINT,
   resolue_le BIGINT                              -- réglée ; remise à NULL si elle revient
 );
+
+-- Réglages modifiés depuis la console propriétaire (server/console.ts). Absent : valeur par défaut.
+CREATE TABLE IF NOT EXISTS reglages_console (
+  cle TEXT PRIMARY KEY,
+  valeur TEXT NOT NULL,                          -- JSON
+  modifie_le BIGINT NOT NULL,
+  modifie_par INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
