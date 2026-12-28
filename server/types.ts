@@ -8,6 +8,7 @@ export type Cycle = 'mensuel' | 'annuel';
 export interface UserRow {
   id: number; email: string; name: string; password_hash: string; email_verified: number; verify_token: string | null;
   theme: 'clair' | 'sombre' | 'auto'; notif_assign: number; notif_daily: number; current_org_id: number | null; created_at: string;
+  derniere_activite: number | null;
 }
 export interface SessionRow { token: string; user_id: number; last_seen: number }
 export interface LoginAttemptRow { email: string; failures: number; locked_until: number }

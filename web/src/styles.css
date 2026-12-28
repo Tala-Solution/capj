@@ -955,12 +955,27 @@ button.icon.supprimer:hover { background: var(--danger-soft); border-color: var(
 .logo-choix.choisi { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .logo-picker > .lien-danger { align-self: flex-start; padding: 0; }
 
-/* Bandeau de consentement à la mesure d'usage (Consentement.tsx) */
-.consentement { position: fixed; z-index: 90; right: 16px; bottom: 16px; width: min(440px, calc(100vw - 32px)); padding: 18px 20px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--rayon-carte); box-shadow: 0 12px 40px rgba(10, 37, 64, .18); font-size: .9375rem; }
-.consentement p { margin: 0 0 14px; }
-.consentement a { color: var(--accent); }
-.consentement-choix { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.consentement-choix button { justify-content: center; }
-button.lien-mesure { border: 0; background: none; padding: 4px 0; font: inherit; font-weight: inherit; color: inherit; cursor: pointer; }
-button.lien-mesure:hover { color: var(--accent); background: none; }
-.legal button.lien-mesure, .card button.lien-mesure { color: var(--accent); text-decoration: underline; }
+/* Supervision (équipe CapJ) */
+.s-tete { align-items: flex-end; }
+.s-tuiles { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.s-tuile { display: flex; flex-direction: column; gap: 2px; }
+.s-tuile b { font-size: 1.75rem; line-height: 1.2; }
+.s-bloc { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.s-bloc :is(h2, p) { margin: 0; }
+.s-deux { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; }
+.s-lecture { min-height: 1.5em; }
+.s-barres { display: flex; gap: 2px; height: 160px; border-bottom: 1px solid var(--border); }
+.s-barres button { flex: 1 1 0; min-width: 0; max-width: 40px; height: 100%; display: flex; align-items: flex-end; padding: 0; border: 0; border-radius: 0; background: none; }
+.s-barres span { display: block; width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; }
+.s-barres button:is(:hover, :focus-visible) { background: var(--accent-soft); }
+.s-axe { justify-content: space-between; }
+.s-classement { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.s-classement li { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+.s-piste { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.s-piste span { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--accent); }
+.supervision .s-nombre { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.s-erreurs { list-style: none; margin: 0; padding: 0; }
+.s-erreurs li { display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.s-erreurs details { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.s-erreurs summary { cursor: pointer; } .s-erreurs summary span { display: block; margin-top: 2px; }
+.s-erreurs pre { margin: 8px 0 0; padding: 12px; overflow-x: auto; font-size: .8125rem; background: var(--surface-2); border-radius: 10px; }

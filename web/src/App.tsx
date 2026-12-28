@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 import { api } from './api';
 import { Layout, NotFound } from './Layout';
-import { identifier, pageVue } from './mesure';
+import { ecranOuvert } from './mesure';
 import { navigate, useLocation } from './router';
 import { SessionContext, type Session } from './session';
 import type { MeResponse } from './types';
@@ -15,6 +15,7 @@ import { BillingPage } from './pages/Billing';
 import { ProfilePage } from './pages/Profile';
 import { AuthorizePage } from './pages/Connector';
 import { TrashPage } from './pages/Trash';
+import { SupervisionPage } from './pages/Supervision';
 import { DevMailsPage } from './pages/DevMails';
 import { Landing } from './pages/Landing';
 import { Cgu, Confidentialite, MentionsLegales } from './pages/Legal';
@@ -40,7 +41,7 @@ const CONTENU: Record<string, ComponentType> = {
   '/cgu': Cgu,
   '/confidentialite': Confidentialite,
 };
-const VISITEUR: Omit<Session, 'refresh'> = { me: null, org: null, orgs: [], dev: false };
+const VISITEUR: Omit<Session, 'refresh'> = { me: null, org: null, orgs: [], dev: false, supervision: false };
 const TABS: ProjectTab[] = ['tableau', 'pilotage', 'decisions', 'regles', 'reglages'];
 
 // prepare : la page est déjà dans le HTML reçu (scripts/prerender.ts). On part d'un visiteur non connecté
@@ -54,8 +55,7 @@ export function App({ prepare = false }: { prepare?: boolean }) {
 
   const load = useCallback(async () => {
     const r = await api<MeResponse>('GET', '/api/me');
-    identifier(r);
-    setSession({ me: r.user, org: r.org ?? null, orgs: r.orgs ?? [], dev: !!r.dev });
+    setSession({ me: r.user, org: r.org ?? null, orgs: r.orgs ?? [], dev: !!r.dev, supervision: !!r.supervision });
     // Thème clair par défaut (pages publiques comprises).
     document.documentElement.dataset.theme = r.user?.theme || 'clair';
   }, []);
@@ -66,7 +66,11 @@ export function App({ prepare = false }: { prepare?: boolean }) {
     load().then(() => setLoadedKey(k), (e: Error) => setError(e.message));
   }, [loc.key, load]);
 
-  useEffect(() => { pageVue(loc.pathname); }, [loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Court délai : une page qui redirige aussitôt n'est pas un écran consulté.
+  useEffect(() => {
+    const t = setTimeout(() => ecranOuvert(loc.pathname), 300);
+    return () => clearTimeout(t);
+  }, [loc.pathname]);
 
   // Messages de retour après le lien de confirmation d'e-mail.
   useEffect(() => {
@@ -83,13 +87,13 @@ export function App({ prepare = false }: { prepare?: boolean }) {
   if (!session) return null;
 
   const path = loc.pathname;
-  const { me, org, dev } = session;
+  const { me, org, dev, supervision } = session;
   // Redirections : connexion requise, déjà connecté, organisation à créer.
   let redirect: string | null = null;
   // Visiteur non connecté : la page vitrine sur « / », la connexion ailleurs.
   if (!me && path !== '/' && !PUBLIC.includes(path)) redirect = `/connexion?suite=${encodeURIComponent(path + location.search)}`;
   else if (me && ['/connexion', '/inscription'].includes(path)) redirect = '/';
-  else if (me && !org && !['/bienvenue', '/invitation', '/profil', '/autoriser'].includes(path) && !path.startsWith('/dev')) redirect = '/bienvenue';
+  else if (me && !org && !['/bienvenue', '/invitation', '/profil', '/autoriser', '/supervision'].includes(path) && !path.startsWith('/dev')) redirect = '/bienvenue';
   if (redirect) {
     // On ne redirige qu'avec une session à jour (sinon : attente de la relecture en cours).
     if (loadedKey === loc.key) queueMicrotask(() => navigate(redirect!, true));
@@ -116,6 +120,7 @@ export function App({ prepare = false }: { prepare?: boolean }) {
     );
   } else if (path === '/profil') page = <ProfilePage />;
   else if (path === '/corbeille') page = <TrashPage key={loc.key} />;
+  else if (path === '/supervision' && supervision) page = <SupervisionPage />;
   else if (path === '/dev/mails' && dev) page = <DevMailsPage key={loc.key} />;
   else page = <NotFound />;
 

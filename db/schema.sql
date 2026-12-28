@@ -319,3 +319,49 @@ CREATE TABLE IF NOT EXISTS oauth_grants (
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_grants_user ON oauth_grants(user_id);
 CREATE INDEX IF NOT EXISTS idx_oauth_grants_previous ON oauth_grants(previous_refresh_hash);
+
+-- Supervision interne (server/supervision.ts). Totaux par jour, sans lien avec un compte ni un visiteur.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS derniere_activite BIGINT;    -- seule donnée d'activité par compte
+CREATE TABLE IF NOT EXISTS usage_ecrans (
+  jour DATE NOT NULL,
+  ecran TEXT NOT NULL,                           -- adresse généralisée : /projets/:id/pilotage
+  connecte INTEGER NOT NULL,
+  appareil TEXT NOT NULL,                        -- ordinateur | mobile | tablette
+  vues INTEGER NOT NULL DEFAULT 0,
+  secondes BIGINT NOT NULL DEFAULT 0,            -- temps passé, estimé
+  PRIMARY KEY (jour, ecran, connecte, appareil)
+);
+CREATE TABLE IF NOT EXISTS usage_visites (
+  jour DATE NOT NULL,
+  source TEXT NOT NULL,                          -- site d'où vient le visiteur, campagne (utm_source) ou « direct »
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (jour, source)
+);
+CREATE TABLE IF NOT EXISTS usage_actions (
+  jour DATE NOT NULL,
+  action TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (jour, action)
+);
+-- Comptes revenus, par semaine d'inscription (lundis).
+CREATE TABLE IF NOT EXISTS usage_retour (
+  cohorte DATE NOT NULL,
+  semaine DATE NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (cohorte, semaine)
+);
+-- Erreurs regroupées : une ligne par erreur différente. Horodatages en millisecondes.
+CREATE TABLE IF NOT EXISTS erreurs (
+  id SERIAL PRIMARY KEY,
+  empreinte TEXT NOT NULL UNIQUE,
+  source TEXT NOT NULL CHECK (source IN ('serveur','navigateur')),
+  type TEXT NOT NULL,
+  message TEXT NOT NULL,                         -- valeurs saisies et adresses masquées
+  pile TEXT NOT NULL DEFAULT '',
+  origine TEXT NOT NULL,                         -- route, tâche ou écran
+  n INTEGER NOT NULL DEFAULT 1,
+  premiere BIGINT NOT NULL,
+  derniere BIGINT NOT NULL,
+  alerte_le BIGINT,
+  resolue_le BIGINT                              -- réglée ; remise à NULL si elle revient
+);

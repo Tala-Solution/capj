@@ -2,7 +2,7 @@
 // Transport « Streamable HTTP » sans session : une requête JSON-RPC par POST, une réponse JSON.
 // Chaque outil passe par les routes de l'API (deps.api) : mêmes droits, historique, e-mails et temps réel que l'interface.
 import { HttpError, fail } from './http.ts';
-import type { Signaler } from './surveillance.ts';
+import type { Signaler } from './supervision.ts';
 import type { Body, CapRow, ColumnRow, CommentRow, TicketRow, UserRow } from './types.ts';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];

@@ -8,13 +8,14 @@ import { fileURLToPath } from 'node:url';
 import { openDb, type Param } from './db.ts';
 import { createMailer, explainSmtpError, mailerDisabledReason, type Mailer } from './mailer.ts';
 import * as D from './domain.ts';
-import { fail, HttpError, Router, readJson, readRaw, parseCookies, sendJson, serveStatic, SECURITY_HEADERS } from './http.ts';
+import { estPagePublique, fail, HttpError, Router, readJson, readRaw, parseCookies, sendJson, serveStatic, SECURITY_HEADERS } from './http.ts';
 import { findLogos, safeGet, type ResourceGetter } from './logo.ts';
 import { createStripe, invoiceSubscription, StripeError, subPeriodEnd, verifyWebhook, type StripeClient, type StripeObject } from './stripe.ts';
 import { createFileStore, sniffImage } from './storage.ts';
 import { setupOAuth } from './oauth.ts';
 import { createMcp } from './mcp.ts';
-import { creerSignalement, type Signaler } from './surveillance.ts';
+import { MESURE_ECRANS } from './reglages.ts';
+import { createSupervision } from './supervision.ts';
 import type {
   AttachmentRow, Body, CapRow, ColumnRow, CommentRow, Ctx, DecisionRow, DomainRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
   InvoiceRow, LoginAttemptRow, ResetTokenRow, Role, SessionRow, TicketRow, UserRow,
@@ -36,7 +37,8 @@ export interface AppOptions {
   stripe?: StripeClient;          // client Stripe de remplacement (tests)
   logoFetch?: ResourceGetter;     // lecture des sites pour la recherche de logo (tests)
   stripeWebhookSecret?: string;   // secret de signature des webhooks (sinon STRIPE_WEBHOOK_SECRET)
-  signaler?: Signaler; // suivi des erreurs (PostHog) : actif par défaut en production
+  supervision?: string[];  // comptes qui voient l'écran Supervision et reçoivent les alertes (sinon SUPERVISION_EMAILS)
+  mesureEcrans?: boolean;  // sinon : réglage MESURE_ECRANS
   jobs?: boolean; // tâches planifiées (résumé quotidien) : actives par défaut en production
 }
 // Contexte d'une requête après vérification des droits.
@@ -65,7 +67,6 @@ const TRASH_MS = 30 * DAY;                // corbeille des projets
 export function createApp(opts: AppOptions = {}) {
   const dev = opts.dev ?? process.env.NODE_ENV !== 'production';
   const baseUrl = opts.baseUrl || process.env.APP_URL || 'http://localhost:3000';
-  const signaler: Signaler = opts.signaler ?? creerSignalement(dev ? '' : undefined);
   const now = opts.now || (() => Date.now());
   const envPaiement = ['demo', 'beta', 'stripe'].includes(String(process.env.PAIEMENT)) ? process.env.PAIEMENT as 'demo' | 'beta' | 'stripe' : null;
   const paiement: 'demo' | 'beta' | 'stripe' = opts.paiement ?? envPaiement ?? (dev ? 'demo' : 'beta');
@@ -129,6 +130,17 @@ export function createApp(opts: AppOptions = {}) {
     }
   }
 
+  // ---------- Supervision interne (voir server/supervision.ts) ----------
+  const supervision = createSupervision({
+    db, now, baseUrl,
+    emails: opts.supervision ?? String(process.env.SUPERVISION_EMAILS || '').split(/[,;\s]+/).map((e) => e.toLowerCase()).filter(validEmail),
+    mesureEcrans: opts.mesureEcrans ?? MESURE_ECRANS,
+    estPagePublique: (chemin) => estPagePublique(publicDir, chemin),
+    // Envoi attendu jusqu'au bout : une alerte doit partir même si le serveur s'arrête juste après.
+    envoyer: async (a, objet, texte) => { if (mailer) await mailer.send({ to: a, subject: objet, text: texte }); else await sendMail(a, objet, texte); },
+  });
+  const { signaler } = supervision;
+
   // ---------- Temps réel : abonnés SSE par projet ----------
   const streams = new Map<number, Set<SseClient>>(); // projectId -> abonnés
   function broadcast(projectId: number, event: Record<string, unknown>): void {
@@ -152,6 +164,7 @@ export function createApp(opts: AppOptions = {}) {
     if (now() - s.last_seen > SESSION_IDLE_MS) { await run('DELETE FROM sessions WHERE token = ?', sid); return null; }
     if (now() - s.last_seen > 60000) await run('UPDATE sessions SET last_seen = ? WHERE token = ?', now(), sid);
     const user = await one<UserRow>('SELECT * FROM users WHERE id = ?', s.user_id);
+    if (user) void supervision.activite(user);
     return user ? { user, sid } : null;
   }
   function requireUser(ctx: Ctx): UserRow { if (!ctx.user) fail(401, 'Connexion requise.'); return ctx.user; }
@@ -319,7 +332,7 @@ export function createApp(opts: AppOptions = {}) {
       org = { id: o.id, name: o.name, logo: o.logo, role: current.role, plan: o.plan, sub_status: o.sub_status, trial_ends_at: o.trial_ends_at, read_only: isReadOnly(o) };
     }
     const u = await one<UserRow>('SELECT * FROM users WHERE id = ?', me.id);
-    return { user: publicUser(u), orgs, org, dev };
+    return { user: publicUser(u), orgs, org, dev, supervision: supervision.autorise(me) };
   });
 
   router.add('PATCH', '/api/me', async (ctx) => {
@@ -1633,7 +1646,9 @@ export function createApp(opts: AppOptions = {}) {
     baseUrl: oauth.issuer,
     async api(user, method, path, body) {
       const m = router.match(method, path) ?? fail(404, 'Route inconnue.');
-      return m.handler(internalCtx(user, m.params, body));
+      const resultat = await m.handler(internalCtx(user, m.params, body));
+      await supervision.action(method, m.pattern, resultat, user);
+      return resultat;
     },
     async projects(user) {
       const rows = await all<ProjectRow & { org_name: string }>(`SELECT p.*, o.name AS org_name FROM projects p JOIN members m ON m.org_id = p.org_id AND m.user_id = ? JOIN orgs o ON o.id = p.org_id
@@ -1652,6 +1667,7 @@ export function createApp(opts: AppOptions = {}) {
     if (origin && !MCP_ORIGINS.includes(origin)) fail(403, 'Origine refusée.');
     const user = await oauth.bearerUser(ctx.req.headers.authorization);
     if (!user) { sendJson(ctx.res, 401, { error: 'invalid_token', error_description: 'Connexion à CapJ requise.' }, { 'WWW-Authenticate': oauth.challenge }); return undefined; }
+    void supervision.activite(user);
     const version = ctx.req.headers['mcp-protocol-version'];
     const r = await mcp(user, ctx.body, Array.isArray(version) ? version[0] : version);
     if (r.body === null) { ctx.res.writeHead(r.status, SECURITY_HEADERS); ctx.res.end(); } else sendJson(ctx.res, r.status, r.body);
@@ -1661,6 +1677,30 @@ export function createApp(opts: AppOptions = {}) {
   const mcpPostOnly = async (ctx: Ctx) => { sendJson(ctx.res, 405, { error: 'Méthode non autorisée.' }, { Allow: 'POST' }); return undefined; };
   router.add('GET', '/mcp', mcpPostOnly);
   router.add('DELETE', '/mcp', mcpPostOnly);
+
+  // Signaux de l'interface : écran consulté (compteur anonyme) et erreur du navigateur.
+  router.add('POST', '/api/mesure', async (ctx) => { await supervision.ecran(ctx.body, ctx.user, ctx.req.headers['user-agent'] ?? ''); return { ok: true }; });
+  router.add('POST', '/api/mesure/erreur', async (ctx) => { await supervision.erreurNavigateur(ctx.body); return { ok: true }; });
+  // Écran Supervision, réservé à l'équipe CapJ : 404 pour les autres (on ne révèle pas son existence).
+  const requireSupervision = (ctx: Ctx): void => { if (!supervision.autorise(requireUser(ctx))) fail(404, 'Route inconnue.'); };
+  router.add('GET', '/api/supervision', async (ctx) => {
+    requireSupervision(ctx);
+    const jours = Number(ctx.query.get('jours'));
+    return supervision.bilan([7, 30, 90].includes(jours) ? jours : 30);
+  });
+  router.add('POST', '/api/supervision/erreurs/:id/regler', async (ctx) => {
+    requireSupervision(ctx);
+    if (!(await supervision.regler(Number(ctx.params.id)))) fail(404, 'Erreur introuvable.');
+    return { ok: true };
+  });
+  router.add('POST', '/api/supervision/alerte-test', async (ctx) => {
+    requireSupervision(ctx);
+    const { email } = requireUser(ctx);
+    const texte = `Cet e-mail confirme que les alertes de CapJ arrivent bien.\n\nÉcran Supervision : ${baseUrl}/supervision`;
+    if (!mailer) { await sendMail(email, 'CapJ : alerte de test', texte); return { ok: true, email }; }
+    try { await mailer.send({ to: email, subject: 'CapJ : alerte de test', text: texte }); } catch (e) { fail(502, `Envoi impossible : ${explainSmtpError(e, mailer.port)}`); }
+    return { ok: true, email };
+  });
 
   // Contrôle de santé (Docker, déploiement, surveillance) : le serveur répond et la base aussi.
   router.add('GET', '/api/health', async () => { await one('SELECT 1 AS ok'); return { ok: true }; });
@@ -1811,6 +1851,7 @@ export function createApp(opts: AppOptions = {}) {
         raw: upload ? await readRaw(req, MAX_UPLOAD) : webhook || form ? await readRaw(req, 1_000_000) : undefined,
       };
       const result = await m.handler(ctx);
+      await supervision.action(req.method ?? 'GET', m.pattern, result, ctx.user);
       if (result !== undefined) sendJson(res, 200, result);
     } catch (e) {
       if (e instanceof HttpError) return sendJson(res, e.status, { error: e.message, ...(e.extra || {}) });
@@ -1835,6 +1876,9 @@ export function createApp(opts: AppOptions = {}) {
     one<{ day: string }>("INSERT INTO job_runs (name, day) VALUES ('abonnements', ?) ON CONFLICT DO NOTHING RETURNING day", D.todayIso(new Date(now())))
       .then((r) => (r ? billingJobs().then((n) => console.log(`💳 Abonnements : ${n.notices} rappel(s), ${n.renewed} renouvellement(s), ${n.ended} fin(s), ${n.warned} avertissement(s), ${n.purged} suppression(s).`)) : undefined))
       .catch(echecTache('Abonnements'));
+    one<{ day: string }>("INSERT INTO job_runs (name, day) VALUES ('supervision', ?) ON CONFLICT DO NOTHING RETURNING day", D.todayIso(new Date(now())))
+      .then((r) => (r ? supervision.purger() : undefined))
+      .catch(echecTache('Supervision'));
   }, 10 * 60 * 1000) : null;
   jobTimer?.unref();
   server.on('close', () => { clearInterval(timer); if (jobTimer) clearInterval(jobTimer); for (const set of streams.values()) for (const c of set) c.res.end(); db.close().catch(() => {}); });
@@ -1857,6 +1901,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // Erreur non prévue : signalée, puis arrêt comme Node le ferait seul (Docker relance le serveur).
   process.on('uncaughtException', (e) => {
     console.error(e);
+    setTimeout(() => process.exit(1), 8000);
     void signaler(e, 'arrêt du serveur').finally(() => process.exit(1));
   });
   // Arrêt propre (docker stop, redéploiement) : on ferme les connexions, puis la base.

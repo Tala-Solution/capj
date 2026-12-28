@@ -101,7 +101,7 @@ export const PAGES: PagePublique[] = [
     resume: 'conditions générales d\'utilisation.',
   },
   {
-    path: '/confidentialite', nom: 'Confidentialité', groupe: 'legal', maj: '2026-12-03',
+    path: '/confidentialite', nom: 'Confidentialité', groupe: 'legal', maj: '2026-12-28',
     title: 'Politique de confidentialité | CapJ', description: 'Quelles données personnelles CapJ traite, pourquoi, combien de temps, et comment exercer vos droits (RGPD).',
     resume: 'données personnelles et droits des utilisateurs.',
   },

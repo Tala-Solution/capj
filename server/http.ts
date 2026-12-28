@@ -2,7 +2,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { POSTHOG_CLE, POSTHOG_FICHIERS, POSTHOG_HOTE } from './posthog.ts';
 import type { Body, Handler } from './types.ts';
 
 export class HttpError extends Error {
@@ -95,7 +94,7 @@ export const SECURITY_HEADERS: Record<string, string> = {
   // HTTPS obligatoire pendant un an (ignoré par les navigateurs tant que le site est servi en HTTP, donc sans effet en local).
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'" + (POSTHOG_CLE ? ` ${POSTHOG_HOTE} ${POSTHOG_FICHIERS}` : ''),
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self'",
 };
 
 export function sendJson(res: ServerResponse, status: number, data: unknown, headers: Record<string, string> = {}): void {
@@ -110,16 +109,19 @@ const MIME: Record<string, string> = {
 };
 
 // Écrans de l'application (voir web/src/App.tsx) : servis par la même page vide, que l'interface remplit.
-const ECRANS = /^\/(connexion|inscription|mot-de-passe-oublie|reinitialiser|invitation|autoriser|bienvenue|equipe|abonnement|profil|corbeille|dev\/mails|projets\/\d+(\/\w+)?)$/;
+const ECRANS = /^\/(connexion|inscription|mot-de-passe-oublie|reinitialiser|invitation|autoriser|bienvenue|equipe|abonnement|profil|corbeille|supervision|dev\/mails|projets\/\d+(\/\w+)?)$/;
+
+// Page publique préparée à la compilation (scripts/prerender.ts).
+const fichierPublic = (root: string, pathname: string): string => path.join(root, 'pages', pathname === '/' ? 'index.html' : `${pathname.slice(1)}.html`);
+export const estPagePublique = (root: string, pathname: string): boolean => /^\/[a-z0-9-]*$/.test(pathname) && fs.existsSync(fichierPublic(root, pathname));
 
 // Page à servir pour une adresse sans extension : page publique préparée à la compilation (scripts/prerender.ts)
 // ou page vide de l'application. Seules les pages publiques sont proposées aux moteurs de recherche.
 function pageFor(root: string, req: IncomingMessage, pathname: string): { file: string; status: number; headers: Record<string, string> } {
-  const prete = path.join(root, 'pages', pathname === '/' ? 'index.html' : `${pathname.slice(1)}.html`);
   // « / » : la vitrine pour un visiteur, la liste des projets pour une personne connectée.
   const connecte = pathname === '/' && !!parseCookies(req.headers.cookie).sid;
   const headers: Record<string, string> = pathname === '/' ? { Vary: 'Cookie' } : {};
-  if (!connecte && /^\/[a-z0-9-]*$/.test(pathname) && fs.existsSync(prete)) return { file: prete, status: 200, headers };
+  if (!connecte && estPagePublique(root, pathname)) return { file: fichierPublic(root, pathname), status: 200, headers };
   const connue = pathname === '/' || ECRANS.test(pathname);
   return { file: path.join(root, 'index.html'), status: connue ? 200 : 404, headers: { ...headers, 'X-Robots-Tag': 'noindex' } };
 }

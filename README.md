@@ -107,14 +107,16 @@ Les pages publiques (accueil, produit, tarifs, guides et outils gratuits, pages 
 - **Modèles Excel** (`web/public/modeles`) : générés par `scripts/modeles-excel.py`.
 - `npm run dev` ne prépare pas ces pages : le navigateur les affiche quand même. Pour voir le HTML servi, lancer `npm run build` puis `npm start`.
 
-## Surveillance (PostHog)
+## Supervision
 
-Mesure de l'usage et suivi des erreurs. **Tout est coupé tant que `POSTHOG_CLE` est vide** dans `server/posthog.ts`. Pour activer : y coller la clé de projet (`phc_…`, publique) d'un compte PostHog en région Union européenne, puis pousser sur `main`.
+Écran **Supervision** (`/supervision`), développé dans CapJ, sans service externe : usage, entonnoir de l'inscription à l'offre payante, retour des utilisateurs, dernière activité des comptes, erreurs regroupées et alertes par e-mail.
 
-- **Navigateur, seulement après accord dans le bandeau** (`web/src/mesure.ts`) : pages vues, actions clés (liste `ACTIONS`), erreurs de l'interface. Ni nom, ni e-mail, ni titre, ni contenu, ni paramètre d'adresse. Rien n'est envoyé depuis `localhost`.
-- **Serveur, en production** (`server/surveillance.ts`) : erreurs 500, tâches planifiées, connecteur et arrêts imprévus, sans donnée d'utilisateur.
-- Bandeau, lien « Gérer mes cookies » et pages légales suivent la clé : ils apparaissent ou changent avec elle.
-- **Ajouter une donnée mesurée** : vérifier que la page Confidentialité (`Legal.tsx`) la décrit.
+- **Accès et alertes** : comptes CapJ listés dans `SUPERVISION_EMAILS` (séparés par des virgules), avec une adresse confirmée. En production, c'est une variable de l'environnement GitHub `prod`. Vide : personne ne voit l'écran et aucune alerte ne part.
+- **Écrans consultés** : `web/src/mesure.ts` envoie un signal à chaque écran ouvert et `server/supervision.ts` incrémente un total du jour, sans cookie, identifiant ni adresse IP. À activer avec `MESURE_ECRANS` dans `server/reglages.ts` ; les pages légales suivent ce réglage.
+- **Actions clés** : comptées par le serveur (liste `ACTIONS`), y compris depuis Claude et ChatGPT.
+- **Erreurs** : erreurs 500, tâches planifiées, connecteur, arrêts imprévus et erreurs du navigateur, sans lien avec un compte. Conservées 90 jours ; statistiques : 25 mois.
+- **Limite** : si le serveur est arrêté, aucune alerte ne part. Un contrôle externe de `/api/health` reste nécessaire.
+- **Nouvelle donnée mesurée** : vérifier que la page Confidentialité (`Legal.tsx`) la décrit.
 
 ## Structure
 
@@ -126,8 +128,8 @@ server/db.ts       accès PostgreSQL (requêtes, transactions, migrations)
 server/domain.ts   offres, modèles, jours ouvrés et fériés, courbe d'avancement
 server/mcp.ts      connecteur MCP (Claude, ChatGPT) : outils de gestion des tickets, sur /mcp
 server/oauth.ts    autorisation OAuth du connecteur (jetons, connexions)
+server/supervision.ts  usage, activité, erreurs et alertes ; reglages.ts : réglages partagés avec l'interface
 server/http.ts     routeur, cookies, en-têtes de sécurité, fichiers statiques
-server/posthog.ts  réglages PostHog (clé publique) ; surveillance.ts : envoi des erreurs du serveur
 server/mailer.ts   envoi des e-mails (SMTP)
 server/types.ts    types des tables et du contexte d'une requête
 db/schema.sql      schéma des tables ; db/create-db.sql : rôle et bases

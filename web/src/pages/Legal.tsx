@@ -1,15 +1,15 @@
 // Pages légales de CapJ : mentions légales, conditions générales d'utilisation (CGU) et politique de confidentialité.
 // Inspirées des pages de tala-solution.com (même éditeur : SAS TALA). Textes à faire valider par un juriste
 // avant l'ouverture des ventes. Accessibles à tous, connecté ou non.
-import { useEffect, type ReactNode } from 'react';
-import { GererMesure } from '../Consentement';
-import { MESURE_ACTIVE } from '../mesure';
+import { useEffect, useState, type ReactNode } from 'react';
+import { MESURE_ECRANS } from '../../../server/reglages';
+import { oppose, opposer } from '../mesure';
 import { Link } from '../router';
 import { pagePublique, pagesDuGroupe } from '../seo';
 import { MenuPublic } from './Menu';
 
 const MISE_A_JOUR = '3 décembre 2026';
-const MISE_A_JOUR_MESURE = '28 décembre 2026'; // pages qui décrivent la mesure d'usage
+const MAJ_CONFIDENTIALITE = '28 décembre 2026';
 const CONTACT = 'contact@tala-solution.com';
 const Mail = () => <a href={`mailto:${CONTACT}`}>{CONTACT}</a>;
 
@@ -45,7 +45,6 @@ export function LegalFooter() {
         <span>Une solution <a href="https://tala-solution.com" rel="noopener">TALA</a></span>
         <Link href="/a-propos">À propos</Link>
         <a href={`mailto:${CONTACT}`}>Contact</a>
-        <GererMesure />
       </div>
       <Colonne titre="Produit" groupe="produit" />
       <Colonne titre="Outils gratuits" groupe="outils" />
@@ -56,7 +55,7 @@ export function LegalFooter() {
 
 export function MentionsLegales() {
   return (
-    <LegalPage path="/mentions-legales" surtitre="Informations légales" titre="Mentions légales" maj={MESURE_ACTIVE ? MISE_A_JOUR_MESURE : undefined}>
+    <LegalPage path="/mentions-legales" surtitre="Informations légales" titre="Mentions légales" maj={MESURE_ECRANS ? MAJ_CONFIDENTIALITE : undefined}>
       <h2>Éditeur</h2>
       <p>L'application CapJ est éditée par :</p>
       <ul>
@@ -78,9 +77,7 @@ export function MentionsLegales() {
       <p>Les contenus saisis par les utilisateurs (projets, tickets, décisions, pièces jointes) restent la propriété de leurs auteurs et de leur organisation.</p>
       <p>La police de caractères Plus Jakarta Sans est utilisée sous licence SIL Open Font License 1.1.</p>
       <h2>Données personnelles et cookies</h2>
-      <p>{MESURE_ACTIVE
-        ? 'CapJ dépose un cookie de session, indispensable pour rester connecté et, seulement si vous l\'acceptez, un cookie de mesure d\'usage. Il n\'y a aucun traceur publicitaire.'
-        : 'CapJ ne dépose qu\'un cookie de session, indispensable pour rester connecté, et n\'utilise aucun outil de mesure d\'audience ni traceur publicitaire.'} Le traitement des données personnelles est décrit dans la <Link href="/confidentialite">politique de confidentialité</Link>.</p>
+      <p>CapJ ne dépose qu'un cookie de session, indispensable pour rester connecté, et n'utilise {MESURE_ECRANS ? 'aucun traceur publicitaire. La fréquentation est mesurée par des totaux anonymes, sans cookie.' : 'aucun outil de mesure d\'audience ni traceur publicitaire.'} Le traitement des données personnelles est décrit dans la <Link href="/confidentialite">politique de confidentialité</Link>.</p>
       <h2>Conditions d'utilisation</h2>
       <p>L'utilisation de CapJ est régie par les <Link href="/cgu">conditions générales d'utilisation</Link>.</p>
       <h2>Contact</h2>
@@ -169,9 +166,20 @@ export function Cgu() {
   );
 }
 
+// Refus de la mesure : gardé dans ce navigateur seulement.
+function Opposition() {
+  const [refuse, setRefuse] = useState(false);
+  useEffect(() => { setRefuse(oppose()); }, []);
+  return (
+    <p>
+      <label className="check"><input type="checkbox" checked={refuse} onChange={(e) => { opposer(e.target.checked); setRefuse(oppose()); }} />Ne pas compter mes visites depuis ce navigateur</label>
+    </p>
+  );
+}
+
 export function Confidentialite() {
   return (
-    <LegalPage path="/confidentialite" surtitre="Données personnelles" titre="Politique de confidentialité" maj={MESURE_ACTIVE ? MISE_A_JOUR_MESURE : undefined}>
+    <LegalPage path="/confidentialite" surtitre="Données personnelles" titre="Politique de confidentialité" maj={MAJ_CONFIDENTIALITE}>
       <p>Cette page explique, simplement, quelles données personnelles CapJ traite et ce que nous en faisons, conformément au Règlement général sur la protection des données (RGPD).</p>
       <h2>Responsable du traitement</h2>
       <p>SAS TALA, représentée par Zahir Kali, président – 88 rue Erik Satie, 34660 Cournonterral – <Mail />.</p>
@@ -181,8 +189,9 @@ export function Confidentialite() {
         <li><b>Compte :</b> nom, adresse e-mail, mot de passe (enregistré uniquement sous forme chiffrée et irréversible), préférences (thème, notifications).</li>
         <li><b>Organisation :</b> nom, membres et leurs rôles, invitations, offre souscrite et factures.</li>
         <li><b>Contenus :</b> projets, tickets, descriptions, commentaires, décisions, pièces jointes, historique des modifications.</li>
-        <li><b>Données techniques :</b> date du dernier accès, et les journaux nécessaires à la sécurité et au bon fonctionnement du service.</li>
-        {MESURE_ACTIVE && <li><b>Mesure d'usage, avec votre accord :</b> pages consultées, actions principales (par exemple « projet créé »), erreurs rencontrées, type d'appareil et de navigateur, adresse IP, numéro de compte, rôle et offre. Ni votre nom, ni votre e-mail, ni le contenu de vos projets.</li>}
+        <li><b>Données techniques :</b> date de dernière activité de votre compte, et les journaux nécessaires à la sécurité et au bon fonctionnement du service.</li>
+        <li><b>Erreurs :</b> quand CapJ rencontre une erreur, son message (sans les valeurs saisies ni les adresses e-mail que nous savons reconnaître), l'écran ou la fonction concernés et la date, sans lien avec votre compte.</li>
+        <li><b>Statistiques d'usage :</b> des totaux par jour ou par semaine, sans lien avec votre compte : nombre de projets ou de tickets créés, nombre de comptes revenus{MESURE_ECRANS && <>, écrans consultés, temps passé, type d'appareil et site de provenance</>}. Le détail de votre navigation n'est pas enregistré.</li>
       </ul>
       <p>Les numéros de carte bancaire sont saisis directement sur la page de paiement de Stripe, notre prestataire de paiement : CapJ ne les voit ni ne les conserve.</p>
       <h2>Finalités et bases légales</h2>
@@ -190,34 +199,33 @@ export function Confidentialite() {
         <li>Fournir le service, gérer les comptes, les organisations et l'abonnement : exécution du contrat (article 6.1.b du RGPD).</li>
         <li>Envoyer les e-mails liés au service (confirmation d'adresse, invitation, assignation, rappel avant renouvellement) : exécution du contrat.</li>
         <li>Envoyer le résumé quotidien : votre choix, modifiable à tout moment dans votre profil.</li>
-        {MESURE_ACTIVE && <li>Mesurer l'usage de CapJ et repérer ses erreurs dans votre navigateur : votre consentement (article 6.1.a), que vous pouvez retirer à tout moment.</li>}
         <li>Facturer et respecter nos obligations comptables : obligation légale (article 6.1.c).</li>
-        <li>Sécuriser le service et améliorer CapJ à partir de vos retours : intérêt légitime (article 6.1.f).</li>
+        <li>Sécuriser le service, corriger ses erreurs, suivre l'activité des comptes et améliorer CapJ à partir de vos retours et de statistiques d'usage : intérêt légitime (article 6.1.f).</li>
       </ul>
       <h2>Destinataires</h2>
       <p>Les données ne sont ni vendues, ni louées, ni utilisées à des fins publicitaires. Elles sont accessibles à l'équipe de TALA pour assurer le service, et aux membres de votre organisation selon leurs droits. Nos sous-traitants :</p>
       <ul>
         <li>Hostinger International Ltd (Chypre) : hébergement de l'application et des données, envoi des e-mails ;</li>
         <li>Stripe Payments Europe, Ltd. (Irlande) : paiement des abonnements et émission des factures.</li>
-        {MESURE_ACTIVE && <li>PostHog, Inc. (États-Unis), données hébergées dans l'Union européenne : mesure d'usage, si vous l'acceptez, et suivi des erreurs techniques du serveur, sans donnée de compte.</li>}
       </ul>
       <h2>Durées de conservation</h2>
       <ul>
         <li>Compte et contenus : pendant toute la durée d'utilisation du service.</li>
         <li>Projets placés dans la corbeille : 30 jours, puis suppression.</li>
         <li>Factures : 10 ans, durée imposée par la loi.</li>
+        <li>Erreurs : 90 jours après leur dernière apparition.</li>
+        <li>Statistiques d'usage : 25 mois.</li>
         <li>Sauvegardes : 30 jours.</li>
-        {MESURE_ACTIVE && <li>Votre choix sur la mesure d'usage : 6 mois, puis nous vous le redemandons.</li>}
       </ul>
       <h2>Vos droits</h2>
       <p>Vous disposez d'un droit d'accès, de rectification, d'effacement, de limitation, d'opposition et de portabilité de vos données. Un administrateur peut exporter toutes les données de son organisation depuis l'application. Pour exercer vos droits, écrivez-nous à <Mail /> ; nous répondons dans un délai d'un mois.</p>
       <p>Si vous estimez, après nous avoir contactés, que vos droits ne sont pas respectés, vous pouvez adresser une réclamation à la CNIL : cnil.fr/fr/plaintes.</p>
       <h2>Cookies</h2>
-      {MESURE_ACTIVE ? (
+      {MESURE_ECRANS ? (
         <>
-          <p>CapJ dépose un cookie strictement nécessaire : le cookie de session qui vous garde connecté.</p>
-          <p>Si vous l'acceptez, PostHog dépose aussi un cookie de mesure d'usage, conservé 6 mois au plus. Tant que vous n'avez pas accepté, rien n'est déposé ni envoyé depuis votre navigateur. Refuser ne change rien au service. Il n'y a aucun traceur publicitaire.</p>
-          <p>Vous pouvez changer d'avis à tout moment, ici ou en bas de chaque page publique, et dans votre profil : <GererMesure /></p>
+          <p>CapJ dépose un seul cookie, strictement nécessaire : le cookie de session qui vous garde connecté. Il n'y a ni traceur publicitaire, ni service externe (les polices de caractères sont hébergées par CapJ).</p>
+          <p>La fréquentation est mesurée par CapJ lui-même : à chaque écran ouvert, votre navigateur envoie l'adresse de cet écran, sans nom ni contenu de projet, et votre site de provenance à votre arrivée. Le serveur ajoute 1 à un total du jour. Aucun cookie ni identifiant n'est utilisé, et votre adresse IP n'est pas enregistrée dans ces statistiques.</p>
+          <Opposition />
         </>
       ) : (
         <p>CapJ dépose un seul cookie, strictement nécessaire : le cookie de session qui vous garde connecté. Il n'y a ni mesure d'audience, ni traceur publicitaire, ni service externe (les polices de caractères sont hébergées par CapJ). C'est pourquoi aucun bandeau de consentement ne vous est présenté.</p>

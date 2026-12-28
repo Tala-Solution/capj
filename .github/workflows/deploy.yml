@@ -10,6 +10,7 @@
 #   SMTP_PASS (mot de passe de la boîte mail d'envoi) ; si besoin VPS_SSH_PORT ;
 #   paiement en ligne : STRIPE_SECRET_KEY (sk_test_… puis sk_live_…) et STRIPE_WEBHOOK_SECRET (whsec_…).
 # Variable de l'environnement « prod » : PAIEMENT (beta = accès gratuit, stripe = paiement réel ; vide = inchangé).
+# Variable SUPERVISION_EMAILS : comptes CapJ qui voient l'écran Supervision et reçoivent les alertes (vide = inchangé).
 # Ces valeurs sont réappliquées à ~/capj/.env à chaque déploiement : changer un secret puis relancer
 # « Run workflow » suffit. Avec PAIEMENT=stripe, le déploiement s'arrête si les deux secrets Stripe manquent.
 # Variable GitHub facultative : CAPJ_DOMAIN, l'adresse principale (par défaut capj.srv1646635.hstgr.cloud ;
@@ -116,10 +117,11 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           CAPJ_DOMAIN: ${{ vars.CAPJ_DOMAIN || 'capj.srv1646635.hstgr.cloud' }}
           PAIEMENT: ${{ vars.PAIEMENT }}
+          SUPERVISION_EMAILS: ${{ vars.SUPERVISION_EMAILS }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
         with:
-          envs: SMTP_PASS,CAPJ_DOMAIN,PAIEMENT,STRIPE_SECRET_KEY,STRIPE_WEBHOOK_SECRET
+          envs: SMTP_PASS,CAPJ_DOMAIN,PAIEMENT,SUPERVISION_EMAILS,STRIPE_SECRET_KEY,STRIPE_WEBHOOK_SECRET
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
           # Clé SSH de déploiement (recommandé) ; le mot de passe ne sert que si la clé est absente.
@@ -152,6 +154,8 @@ jobs:
             set_env CAPJ_DOMAIN "$CAPJ_DOMAIN"
             set_env APP_URL "https://${CAPJ_DOMAIN}"
             echo "🌐 Adresse principale : https://${CAPJ_DOMAIN}"
+            # Écran Supervision et alertes : comptes CapJ autorisés, séparés par des virgules.
+            [ -n "$SUPERVISION_EMAILS" ] && set_env SUPERVISION_EMAILS "$SUPERVISION_EMAILS"
             # Paiement en ligne : mode (variable PAIEMENT) et clés Stripe (secrets GitHub), jamais affichées.
             if [ -n "$PAIEMENT" ]; then
               case "$PAIEMENT" in beta|stripe) ;; *) echo "❌ PAIEMENT doit valoir beta ou stripe."; exit 1 ;; esac

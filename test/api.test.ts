@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../server/app.ts';
 import * as D from '../server/domain.ts';
-import { creerSignalement } from '../server/surveillance.ts';
+import { masquer, nettoyerPile } from '../server/supervision.ts';
 import { signWebhook, StripeError, type StripeClient, type StripeObject } from '../server/stripe.ts';
 
 // Réponses JSON lues librement dans les tests.
@@ -904,35 +904,106 @@ test('Pages publiques : HTML préparé, écrans de l\'application non indexés, 
   }
 });
 
-test('Surveillance : une erreur 500 est signalée avec sa route, sans jeton ni donnée saisie ; un refus ne l\'est pas', async () => {
-  const signales: { erreur: unknown; origine: string }[] = [];
-  const site = createApp({ databaseUrl: process.env.DATABASE_URL_TEST, dev: true, quiet: true, mailer: null, signaler: async (erreur, origine) => { signales.push({ erreur, origine }); } });
+test('Supervision : accès réservé, compteurs anonymes, entonnoir, retour, erreurs regroupées et alertes', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capj-supervision-'));
+  fs.mkdirSync(path.join(dir, 'pages'));
+  fs.writeFileSync(path.join(dir, 'index.html'), 'application');
+  fs.writeFileSync(path.join(dir, 'pages', 'tarifs.html'), 'tarifs');
+  let decalage = 0;
+  const courriels: { to: string; subject: string; text: string }[] = [];
+  const mailer = { from: 'x', port: 465, verify: async () => true, send: async (m: { to: string; subject: string; text: string }) => { courriels.push(m); } };
+  const ouvrir = (opts: Json = {}) => createApp({ databaseUrl: process.env.DATABASE_URL_TEST, dev: true, quiet: true, mailer, publicDir: dir, now: () => Date.now() + decalage, supervision: ['equipe@capj.test'], mesureEcrans: true, ...opts });
+  const site = ouvrir();
   await new Promise<void>((r) => site.server.listen(0, r));
-  const url = `http://localhost:${(site.server.address() as AddressInfo).port}`;
-  const journal = console.error;
+  const principal = base, journal = console.error;
+  const { db } = site;
   try {
-    assert.equal((await fetch(`${url}/api/org`)).status, 401);
-    assert.equal(signales.length, 0);
+    // Comptes créés sur l'application principale (boîte de dév.), consultés sur celle-ci : même base.
+    const equipe = await signupVerified('Équipe', 'equipe@capj.test');
+    const cliente = await signupVerified('Cliente', 'cliente@capj.test');
+    await cliente.call('POST', '/api/orgs', { name: 'Cliente SARL' }); // admin de son organisation, pas de CapJ
+    base = `http://localhost:${(site.server.address() as AddressInfo).port}`;
+    assert.equal((await client().call('GET', '/api/supervision')).status, 401);
+    assert.equal((await cliente.call('GET', '/api/supervision')).status, 404);
+    assert.equal((await cliente.call('POST', '/api/supervision/erreurs/1/regler')).status, 404);
+    assert.equal((await cliente.call('GET', '/api/me')).data.supervision, false);
+    assert.equal((await equipe.call('GET', '/api/me')).data.supervision, true);
+    await db.run("UPDATE users SET email_verified = 0 WHERE email = 'equipe@capj.test'");
+    assert.equal((await equipe.call('GET', '/api/supervision')).status, 404, 'adresse non confirmée');
+    await db.run("UPDATE users SET email_verified = 1 WHERE email = 'equipe@capj.test'");
+    for (const t of ['usage_ecrans', 'usage_visites', 'usage_actions', 'usage_retour', 'erreurs']) await db.run(`DELETE FROM ${t}`);
+
+    // Écrans : adresse généralisée ; équipe, robots et adresses inconnues non comptés.
+    const mobile = { 'user-agent': 'Mozilla/5.0 (iPhone) Mobile' };
+    const visiteur = client();
+    await visiteur.call('POST', '/api/mesure', { chemin: '/tarifs', entree: true, source: 'www.google.com' }, mobile);
+    await visiteur.call('POST', '/api/mesure', { chemin: '/tarifs', secondes: 40 }, mobile);
+    await visiteur.call('POST', '/api/mesure', { chemin: '/secret-marie' });
+    await visiteur.call('POST', '/api/mesure', { chemin: '/tarifs' }, { 'user-agent': 'Googlebot' });
+    await cliente.call('POST', '/api/mesure', { chemin: '/projets/123/pilotage' });
+    await equipe.call('POST', '/api/mesure', { chemin: '/equipe' });
+    assert.deepEqual((await db.all('SELECT ecran, connecte, appareil, vues, secondes FROM usage_ecrans ORDER BY ecran')).map((l) => ({ ...l })), [
+      { ecran: '/projets/:id/pilotage', connecte: 1, appareil: 'ordinateur', vues: 1, secondes: 0 },
+      { ecran: '/tarifs', connecte: 0, appareil: 'mobile', vues: 1, secondes: 40 },
+    ]);
+
+    // Actions et entonnoir.
+    const projet = (await cliente.call('POST', '/api/projects', { name: 'P', start_date: D.todayIso(), target_date: D.addDays(D.todayIso(), 30) })).data.id;
+    assert.equal((await cliente.call('POST', `/api/projects/${projet}/tickets`, { titles: ['a', 'b', 'c'] })).status, 200);
+    assert.equal((await cliente.call('POST', `/api/projects/${projet}/tickets`, { titles: [''] })).status, 400);
+
+    // Retour : une fois par compte et par semaine, puis de nouveau la semaine suivante.
+    await db.run("UPDATE users SET derniere_activite = NULL WHERE email = 'cliente@capj.test'");
+    await cliente.call('GET', '/api/me'); await cliente.call('GET', '/api/me');
+    decalage = 7 * 86400000; await cliente.call('GET', '/api/me'); await new Promise((r) => setTimeout(r, 100));
+    let b = (await equipe.call('GET', '/api/supervision?jours=30')).data;
+    assert.deepEqual(b.actions, [{ nom: 'Ticket créé', n: 3 }, { nom: 'Projet créé', n: 1 }]);
+    assert.ok(b.entonnoir.every((e: Json, i: number) => !i || e.n <= b.entonnoir[i - 1].n), 'entonnoir décroissant');
+    assert.ok(b.entonnoir[4].n >= 1);
+    const lundiCourant = (await db.one("SELECT date_trunc('week', now() AT TIME ZONE 'Europe/Paris')::date l"))!.l;
+    assert.deepEqual(b.retour.find((r: Json) => r.cohorte === lundiCourant).semaines.slice(0, 3), [1, 1, null]);
+    assert.deepEqual(b.sources, [{ nom: 'google.com', n: 1 }]);
+    assert.equal(b.par_jour.length, 30);
+
+    // Erreurs du navigateur : regroupées, masquées, une seule alerte ; réglée puis revenue : nouvelle alerte.
+    courriels.length = 0;
+    const panne = (n: number) => visiteur.call('POST', '/api/mesure/erreur', { type: 'Error', message: `Échec ${n} pour "Marie Dupont" marie@exemple.fr`, pile: `Error: Marie Dupont\n    at f (https://capj.fr/assets/index-AbCd1234.js?t=SECRET:1:${n})`, chemin: '/invitation' });
+    await panne(1); await panne(2);
+    b = (await equipe.call('GET', '/api/supervision')).data;
+    assert.equal(b.erreurs.length, 1);
+    assert.equal(b.erreurs[0].n, 2);
+    assert.doesNotMatch(JSON.stringify(b.erreurs) + JSON.stringify(courriels), /Marie|marie@|SECRET/);
+    assert.deepEqual(courriels.map((m) => m.to), ['equipe@capj.test']);
+    assert.equal((await equipe.call('POST', `/api/supervision/erreurs/${b.erreurs[0].id}/regler`)).status, 200);
+    assert.equal((await equipe.call('GET', '/api/supervision')).data.erreurs.length, 0);
+    await panne(3);
+    assert.equal(courriels.length, 2);
+
+    // Mesure des écrans coupée : rien n'est enregistré.
+    const coupe = ouvrir({ mesureEcrans: false });
+    await new Promise<void>((r) => coupe.server.listen(0, r));
+    const avant = (await db.one('SELECT SUM(vues) n FROM usage_ecrans'))!.n;
+    base = `http://localhost:${(coupe.server.address() as AddressInfo).port}`;
+    assert.equal((await visiteur.call('POST', '/api/mesure', { chemin: '/tarifs' })).status, 200);
+    assert.equal((await db.one('SELECT SUM(vues) n FROM usage_ecrans'))!.n, avant);
+
+    // Base injoignable : réponse 500 et une seule alerte, sans passer par la base.
     console.error = () => {};
-    await site.db.close(); // base injoignable
-    assert.equal((await fetch(`${url}/api/invitations/jeton-secret`)).status, 500);
-    assert.deepEqual(signales.map((s) => s.origine), ['GET /api/invitations/:token']);
+    courriels.length = 0;
+    await coupe.db.close();
+    assert.equal((await visiteur.call('GET', '/api/invitations/jeton-secret')).status, 500);
+    assert.equal((await visiteur.call('GET', '/api/invitations/jeton-secret')).status, 500);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(courriels.map((m) => m.subject), ['CapJ : base de données injoignable']);
+    assert.match(courriels[0].text, /GET \/api\/invitations\/:token/);
+    assert.doesNotMatch(courriels[0].text, /jeton-secret/);
+    await new Promise<void>((r) => { coupe.server.closeAllConnections(); coupe.server.close(() => r()); });
   } finally {
+    base = principal;
     console.error = journal;
     await new Promise<void>((r) => { site.server.closeAllConnections(); site.server.close(() => r()); });
+    fs.rmSync(dir, { recursive: true, force: true });
   }
-
-  const envois: { url: string; corps: Json }[] = [];
-  const faux = (async (u: string, o: RequestInit) => { envois.push({ url: u, corps: JSON.parse(String(o.body)) }); return new Response('{}'); }) as unknown as typeof fetch;
-  await creerSignalement('', faux)(new Error('x'), 'GET /');
-  assert.equal(envois.length, 0, 'aucun envoi sans clé');
-  await creerSignalement('phc_test', faux)(new Error('invalid input "Marie Dupont" pour marie@exemple.fr'), 'GET /api/me');
-  const { corps } = envois[0];
-  assert.equal(envois[0].url, 'https://eu.i.posthog.com/i/v0/e/');
-  assert.equal(corps.event, '$exception');
-  assert.equal(corps.properties.$process_person_profile, false);
-  assert.doesNotMatch(JSON.stringify(corps), /Marie|marie@/);
-  const { frames } = corps.properties.$exception_list[0].stacktrace;
-  assert.match(frames.at(-1).filename, /^test\/api\.test\.ts$/);
-  assert.equal(frames.at(-1).in_app, true);
+  assert.equal(masquer('TypeError', "Cannot read properties of undefined (reading 'id')"), "Cannot read properties of undefined (reading 'id')");
+  assert.equal(nettoyerPile(`Error: secret\n    at f (file://${path.join(import.meta.dirname, '..')}/server/app.ts:1:2)`), 'at f (server/app.ts:1:2)');
 });
