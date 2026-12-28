@@ -10,7 +10,7 @@
 #   SMTP_PASS (mot de passe de la boîte mail d'envoi) ; si besoin VPS_SSH_PORT ;
 #   paiement en ligne : STRIPE_SECRET_KEY (sk_test_… puis sk_live_…) et STRIPE_WEBHOOK_SECRET (whsec_…).
 # Variable de l'environnement « prod » : PAIEMENT (beta = accès gratuit, stripe = paiement réel ; vide = inchangé).
-# Variable SUPERVISION_EMAILS : comptes CapJ qui voient l'écran Supervision et reçoivent les alertes (vide = inchangé).
+# Variable SUPERVISION_EMAILS : comptes CapJ qui voient l'écran Supervision et reçoivent les alertes (par défaut : zahir@tala-solution.com).
 # Ces valeurs sont réappliquées à ~/capj/.env à chaque déploiement : changer un secret puis relancer
 # « Run workflow » suffit. Avec PAIEMENT=stripe, le déploiement s'arrête si les deux secrets Stripe manquent.
 # Variable GitHub facultative : CAPJ_DOMAIN, l'adresse principale (par défaut capj.srv1646635.hstgr.cloud ;
@@ -117,7 +117,7 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           CAPJ_DOMAIN: ${{ vars.CAPJ_DOMAIN || 'capj.srv1646635.hstgr.cloud' }}
           PAIEMENT: ${{ vars.PAIEMENT }}
-          SUPERVISION_EMAILS: ${{ vars.SUPERVISION_EMAILS }}
+          SUPERVISION_EMAILS: ${{ vars.SUPERVISION_EMAILS || 'zahir@tala-solution.com' }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
         with:
