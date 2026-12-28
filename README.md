@@ -109,14 +109,16 @@ Les pages publiques (accueil, produit, tarifs, guides et outils gratuits, pages 
 
 ## Console propriétaire
 
-Espace **Console** (`/console`), réservé aux comptes propriétaires de CapJ (`SUPERVISION_EMAILS`, adresse confirmée), à ne pas confondre avec les admins des organisations clientes. Deux onglets : Supervision et Réglages.
+Espace **Console** (`/console`), réservé aux comptes propriétaires de CapJ (`SUPERVISION_EMAILS`, adresse confirmée), à ne pas confondre avec les admins des organisations clientes. Un compte propriétaire n'ouvre que la console et son profil : ni projets, ni menus de l'application cliente. S'il est membre d'une organisation, rien n'est supprimé, un bandeau le signale. Pour utiliser CapJ, prendre un autre compte.
+
+- **Onglets** : Supervision, Organisations (offre, membres, volumes), Comptes, Réglages. Les noms et contenus des projets n'y figurent pas.
 
 - **Modifiables dans la console**, appliqués tout de suite (table `reglages_console`, `server/console.ts`) : destinataires des alertes, taille maximale des pièces jointes (`MAX_UPLOAD_MB` donne la valeur par défaut), mesure des écrans.
 - **En lecture seule** : accès à la console, mode de paiement, clés, e-mails et offres. Ils se changent dans l'environnement GitHub `prod` ou dans le code. Les clés et mots de passe ne sont jamais renvoyés, seulement leur présence.
 
 ## Supervision
 
-Onglet **Supervision** de la console (`/console/supervision`), développé dans CapJ, sans service externe : usage, entonnoir de l'inscription à l'offre payante, retour des utilisateurs, dernière activité des comptes, erreurs regroupées et alertes par e-mail.
+Onglet **Supervision** de la console (`/console/supervision`), développé dans CapJ, sans service externe : usage, entonnoir de l'inscription à l'offre payante, retour des utilisateurs, erreurs regroupées et alertes par e-mail.
 
 - **Accès et alertes** : comptes CapJ listés dans `SUPERVISION_EMAILS` (séparés par des virgules), avec une adresse confirmée. En production, c'est une variable de l'environnement GitHub `prod`. Vide : personne ne voit la console et aucune alerte ne part. Les destinataires des alertes se changent dans la console.
 - **Écrans consultés** : `web/src/mesure.ts` envoie un signal à chaque écran ouvert et `server/supervision.ts` incrémente un total du jour, sans cookie, identifiant ni adresse IP. Activée ; se coupe depuis la console, ou avec `MESURE_ECRANS` dans `server/reglages.ts`, que les pages légales suivent.

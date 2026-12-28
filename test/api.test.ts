@@ -1010,6 +1010,13 @@ test('Supervision : accès réservé, compteurs anonymes, entonnoir, retour, err
     assert.deepEqual([ancienne.status, ancienne.headers.get('location')], [301, '/console/supervision']);
     assert.equal((await fetch(`${base}/console/reglages`)).status, 200);
     await db.run('DELETE FROM reglages_console');
+    for (const liste of ['organisations', 'comptes']) assert.equal((await cliente.call('GET', `/api/console/${liste}`)).status, 404);
+    const orgs = (await equipe.call('GET', '/api/console/organisations')).data;
+    const { nom, offre, membres, projets, tickets, admins } = orgs.organisations.find((o: Json) => o.nom === 'Cliente SARL');
+    assert.deepEqual([nom, offre, membres, projets, tickets, admins], ['Cliente SARL', 'Gratuit', 1, 1, 3, 'cliente@capj.test']);
+    const comptes = (await equipe.call('GET', '/api/console/comptes')).data;
+    assert.equal(comptes.comptes.find((c: Json) => c.email === 'cliente@capj.test').organisations, 'Cliente SARL');
+    assert.doesNotMatch(JSON.stringify([orgs, comptes]), /password|token/);
 
     // Mesure des écrans coupée : rien n'est enregistré.
     const coupe = ouvrir({ mesureEcrans: false });

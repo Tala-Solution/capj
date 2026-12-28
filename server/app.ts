@@ -16,7 +16,7 @@ import { setupOAuth } from './oauth.ts';
 import { createMcp } from './mcp.ts';
 import { MESURE_ECRANS } from './reglages.ts';
 import { createSupervision } from './supervision.ts';
-import { createReglages, etatConfiguration, grilleOffres, MAX_UPLOAD_MO } from './console.ts';
+import { createReglages, etatConfiguration, grilleOffres, listeComptes, listeOrganisations, MAX_UPLOAD_MO } from './console.ts';
 import type {
   AttachmentRow, Body, CapRow, ColumnRow, CommentRow, Ctx, DecisionRow, DomainRow, TicketTypeRow, InvitationRow, MemberRow, OrgRow, PlanKey, ProjectRow,
   InvoiceRow, LoginAttemptRow, ResetTokenRow, Role, SessionRow, TicketRow, UserRow,
@@ -1695,6 +1695,8 @@ export function createApp(opts: AppOptions = {}) {
       expediteur: mailer?.from ?? null, raisonSansMail: mailer ? null : mailerDisabledReason(),
     }),
   });
+  router.add('GET', '/api/console/organisations', async (ctx) => { requireProprietaire(ctx); return listeOrganisations(db); });
+  router.add('GET', '/api/console/comptes', async (ctx) => { requireProprietaire(ctx); return listeComptes(db); });
   router.add('GET', '/api/console/reglages', async (ctx) => { requireProprietaire(ctx); return vueReglages(); });
   router.add('PATCH', '/api/console/reglages', async (ctx) => {
     const u = requireProprietaire(ctx);

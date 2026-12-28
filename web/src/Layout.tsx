@@ -1,11 +1,12 @@
 // Mise en page commune : barre du haut, menu, bandeaux (e-mail à confirmer, essai, lecture seule).
 import { useEffect, useRef, type ReactNode } from 'react';
 import { api, ApiError } from './api';
+import { ONGLETS, type OngletConsole } from './pages/Console';
 import { Link, navigate } from './router';
 import { useSession } from './session';
 import { Avatar, Button, useToast } from './ui';
 
-export type Section = 'projets' | 'equipe' | 'abonnement' | 'corbeille' | 'console' | 'mails' | 'profil' | '';
+export type Section = 'projets' | 'equipe' | 'abonnement' | 'corbeille' | OngletConsole | 'mails' | 'profil' | '';
 
 // wide : la page occupe toute la largeur de l'écran (page projet), sans la largeur maximale habituelle.
 export function Layout({ active = '', wide = false, children }: { active?: Section; wide?: boolean; children: ReactNode }) {
@@ -41,7 +42,10 @@ export function Layout({ active = '', wide = false, children }: { active?: Secti
       </div>,
     );
   }
-  if (org?.read_only) {
+  if (proprietaire) {
+    // Rien n'est supprimé : le compte reste membre, mais ses projets ne s'ouvrent plus depuis ce compte.
+    if (orgs.length) banners.push(<div key="membre" className="notice">Ce compte est aussi membre de {orgs.map((o) => o.name).join(', ')}. Ses projets sont conservés, mais ils ne s'ouvrent pas depuis un compte propriétaire.</div>);
+  } else if (org?.read_only) {
     banners.push(
       <div key="ro" className="banner-warn row">
         L'organisation est en lecture seule. Vos données sont conservées.
@@ -57,19 +61,20 @@ export function Layout({ active = '', wide = false, children }: { active?: Secti
     <div>
       <header className="topbar" ref={barre}>
         <Link className="brand" href="/"><img src="/logo.svg" alt="" />CapJ</Link>
-        {orgs.length > 1 ? (
+        {proprietaire ? <span className="pill accent">Console</span> : orgs.length > 1 ? (
           <select aria-label="Changer d'organisation" style={{ width: 'auto' }} value={org?.id ?? ''} onChange={(e) => switchOrg(e.target.value)}>
             {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             <option value="new">+ Nouvelle organisation</option>
           </select>
         ) : <span className="muted small">{org?.name ?? ''}</span>}
-        {(org || proprietaire) && (
+        {proprietaire ? (
+          <nav className="nav" aria-label="Console">{ONGLETS.map(([k, nom]) => <NavLink key={k} href={`/console/${k}`} label={nom} k={k} />)}</nav>
+        ) : org && (
           <nav className="nav" aria-label="Navigation principale">
-            {org && <NavLink href="/" label="Projets" k="projets" />}
-            {org && <NavLink href="/equipe" label="Équipe" k="equipe" />}
+            <NavLink href="/" label="Projets" k="projets" />
+            <NavLink href="/equipe" label="Équipe" k="equipe" />
             {isAdmin && <NavLink href="/abonnement" label="Abonnement" k="abonnement" />}
             {isAdmin && <NavLink href="/corbeille" label="Corbeille" k="corbeille" />}
-            {proprietaire && <NavLink href="/console" label="Console" k="console" />}
           </nav>
         )}
         <span className="spacer" />
@@ -94,7 +99,7 @@ export function Layout({ active = '', wide = false, children }: { active?: Secti
 export function NotFound({ message = "Cette page n'existe pas." }: { message?: string }) {
   return (
     <Layout>
-      <div className="card narrow center"><h1>Introuvable</h1><p>{message}</p><Link href="/">Retour aux projets</Link></div>
+      <div className="card narrow center"><h1>Introuvable</h1><p>{message}</p><Link href="/">Retour à l'accueil</Link></div>
     </Layout>
   );
 }

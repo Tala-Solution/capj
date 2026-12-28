@@ -15,7 +15,7 @@ import { BillingPage } from './pages/Billing';
 import { ProfilePage } from './pages/Profile';
 import { AuthorizePage } from './pages/Connector';
 import { TrashPage } from './pages/Trash';
-import { ConsolePage } from './pages/Console';
+import { ConsolePage, ONGLETS } from './pages/Console';
 import { DevMailsPage } from './pages/DevMails';
 import { Landing } from './pages/Landing';
 import { Cgu, Confidentialite, MentionsLegales } from './pages/Legal';
@@ -88,12 +88,15 @@ export function App({ prepare = false }: { prepare?: boolean }) {
 
   const path = loc.pathname;
   const { me, org, dev, proprietaire } = session;
+  const ongletConsole = proprietaire ? ONGLETS.find(([k]) => path === `/console/${k}`)?.[0] : undefined;
   // Redirections : connexion requise, déjà connecté, organisation à créer.
   let redirect: string | null = null;
   // Visiteur non connecté : la page vitrine sur « / », la connexion ailleurs.
   if (!me && path !== '/' && !PUBLIC.includes(path)) redirect = `/connexion?suite=${encodeURIComponent(path + location.search)}`;
   else if (me && ['/connexion', '/inscription'].includes(path)) redirect = '/';
-  else if (me && !org && !['/bienvenue', '/invitation', '/profil', '/autoriser'].includes(path) && !(proprietaire && path.startsWith('/console')) && !path.startsWith('/dev')) redirect = '/bienvenue';
+  // Compte propriétaire de CapJ : la console et son profil, rien de l'application cliente.
+  else if (proprietaire) redirect = ongletConsole || path === '/profil' || path.startsWith('/dev') ? null : '/console/supervision';
+  else if (me && !org && !['/bienvenue', '/invitation', '/profil', '/autoriser'].includes(path) && !path.startsWith('/dev')) redirect = '/bienvenue';
   if (redirect) {
     // On ne redirige qu'avec une session à jour (sinon : attente de la relecture en cours).
     if (loadedKey === loc.key) queueMicrotask(() => navigate(redirect!, true));
@@ -120,8 +123,7 @@ export function App({ prepare = false }: { prepare?: boolean }) {
     );
   } else if (path === '/profil') page = <ProfilePage />;
   else if (path === '/corbeille') page = <TrashPage key={loc.key} />;
-  else if (proprietaire && (path === '/console' || path === '/console/supervision')) page = <ConsolePage onglet="supervision" />;
-  else if (proprietaire && path === '/console/reglages') page = <ConsolePage onglet="reglages" />;
+  else if (ongletConsole) page = <ConsolePage onglet={ongletConsole} />;
   else if (path === '/dev/mails' && dev) page = <DevMailsPage key={loc.key} />;
   else page = <NotFound />;
 

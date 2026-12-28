@@ -187,7 +187,7 @@ export function createSupervision({ db, now, emails, reglages, baseUrl, mesureEc
   async function bilan(jours: number) {
     const fin = jourDe(), debut = addDays(fin, 1 - jours);
     const semaine = lundi(fin), premiereCohorte = addDays(semaine, -7 * 7);
-    const [ecrans, vues, visites, sources, appareils, actions, entonnoir, inscrits, retour, debutRetour, comptes, erreurs, totaux] = await Promise.all([
+    const [ecrans, vues, visites, sources, appareils, actions, entonnoir, inscrits, retour, debutRetour, erreurs, totaux] = await Promise.all([
       all('SELECT ecran, SUM(vues) vues, SUM(secondes) secondes FROM usage_ecrans WHERE jour >= ? GROUP BY ecran HAVING SUM(vues) > 0 ORDER BY 2 DESC', debut),
       all<{ jour: string; n: number }>('SELECT jour, SUM(vues) n FROM usage_ecrans WHERE jour >= ? GROUP BY jour', debut),
       one<{ n: number }>('SELECT COALESCE(SUM(n), 0) n FROM usage_visites WHERE jour >= ?', debut),
@@ -208,10 +208,6 @@ export function createSupervision({ db, now, emails, reglages, baseUrl, mesureEc
       all<{ cohorte: string; n: number }>(`SELECT date_trunc('week', u.created_at AT TIME ZONE 'Europe/Paris')::date cohorte, COUNT(*) n FROM users u WHERE ${HORS_EQUIPE} GROUP BY 1 HAVING date_trunc('week', MIN(u.created_at AT TIME ZONE 'Europe/Paris'))::date >= ? ORDER BY 1 DESC`, equipe, premiereCohorte),
       all<{ cohorte: string; semaine: string; n: number }>('SELECT * FROM usage_retour WHERE cohorte >= ?', premiereCohorte),
       one<{ s: string | null }>('SELECT MIN(semaine) s FROM usage_retour'),
-      all(`SELECT u.id, u.name nom, u.email, u.created_at inscrit_le, u.email_verified = 1 confirme,
-          COALESCE(u.derniere_activite, (SELECT (EXTRACT(EPOCH FROM MAX(m.last_access)) * 1000)::bigint FROM members m WHERE m.user_id = u.id)) derniere_activite,
-          (SELECT string_agg(o.name, ', ' ORDER BY o.name) FROM members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = u.id) organisations
-        FROM users u ORDER BY 6 DESC NULLS LAST, u.id DESC LIMIT 200`),
       all('SELECT id, source, type, message, pile, origine, n, premiere, derniere FROM erreurs WHERE resolue_le IS NULL ORDER BY derniere DESC LIMIT 100'),
       one(`SELECT (SELECT COUNT(*) FROM users u WHERE ${HORS_EQUIPE}) comptes, (SELECT COUNT(*) FROM users u WHERE ${HORS_EQUIPE} AND u.derniere_activite >= ?) actifs,
         (SELECT COUNT(*) FROM erreurs WHERE resolue_le IS NULL) erreurs`, equipe, equipe, now() - 7 * JOUR),
@@ -223,7 +219,7 @@ export function createSupervision({ db, now, emails, reglages, baseUrl, mesureEc
       jours, mesure_ecrans: mesure, alertes: await destinataires(),
       totaux: { ...totaux, vues: vues.reduce((s, v) => s + Number(v.n), 0), visites: Number(visites?.n ?? 0) },
       par_jour: Array.from({ length: jours }, (_, i) => { const jour = addDays(debut, i); return { jour, n: parJour.get(jour) ?? 0 }; }),
-      ecrans, sources, appareils, actions, comptes, erreurs,
+      ecrans, sources, appareils, actions, erreurs,
       entonnoir: [['Compte créé', 'comptes'], ['E-mail confirmé', 'confirmes'], ['Dans une organisation', 'orgs'], ['Avec un projet', 'projets'], ['Avec un ticket', 'tickets'], ['Offre payante', 'offres']]
         .map(([nom, cle]) => ({ nom, n: Number(entonnoir?.[cle] ?? 0) })),
       // null : semaine à venir, ou antérieure au début de la mesure.

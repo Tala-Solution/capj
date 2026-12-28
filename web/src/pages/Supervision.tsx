@@ -9,7 +9,6 @@ import { fmtDate, fmtDateTime } from '../util';
 
 interface Total { nom: string; n: number }
 interface Erreur { id: number; source: string; type: string; message: string; pile: string; origine: string; n: number; premiere: number; derniere: number }
-interface Compte { id: number; nom: string; email: string; inscrit_le: string; confirme: boolean; derniere_activite: number | null; organisations: string | null }
 interface Bilan {
   jours: number; mesure_ecrans: boolean; alertes: string[];
   totaux: { comptes: number; actifs: number; erreurs: number; vues: number; visites: number };
@@ -17,7 +16,7 @@ interface Bilan {
   ecrans: { ecran: string; vues: number; secondes: number }[];
   sources: Total[]; appareils: Total[]; actions: Total[]; entonnoir: Total[];
   retour: { cohorte: string; inscrits: number; semaines: (number | null)[] }[];
-  comptes: Compte[]; erreurs: Erreur[];
+  erreurs: Erreur[];
 }
 
 const NOMS: Record<string, string> = {
@@ -27,10 +26,10 @@ const NOMS: Record<string, string> = {
   '/mot-de-passe-oublie': 'Mot de passe oublié', '/reinitialiser': 'Nouveau mot de passe', '/': 'Accueil public',
 };
 const nomEcran = (e: string): string => NOMS[e] ?? pagePublique(e)?.nom ?? e;
-const nombre = (n: number): string => n.toLocaleString('fr-FR');
+export const nombre = (n: number): string => n.toLocaleString('fr-FR');
 const pct = (n: number, total: number): string => (total ? `${Math.round((n / total) * 100)} %` : '—');
 const jourCourt = (j: string): string => new Date(`${j}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-const instant = (ms: number): string => fmtDateTime(new Date(ms).toISOString());
+export const instant = (ms: number): string => fmtDateTime(new Date(ms).toISOString());
 function duree(s: number): string {
   if (s < 60) return `${Math.round(s)} s`;
   return `${Math.floor(s / 60)} min${Math.round(s % 60) ? ` ${Math.round(s % 60)} s` : ''}`;
@@ -42,7 +41,7 @@ const Tuile = ({ nom, n, note }: { nom: string; n: number; note: string }) => (
 export const Bloc = ({ titre, aide, children }: { titre: string; aide?: string; children: ReactNode }) => (
   <section className="card s-bloc"><h2>{titre}</h2>{aide && <p className="small muted">{aide}</p>}{children}</section>
 );
-const Vide = ({ children }: { children: ReactNode }) => <p className="muted">{children}</p>;
+export const Vide = ({ children }: { children: ReactNode }) => <p className="muted">{children}</p>;
 
 // Écrans vus par jour : une seule série, la valeur du jour survolé (ou atteint au clavier) s'affiche au-dessus.
 function Barres({ jours }: { jours: Bilan['par_jour'] }) {
@@ -172,19 +171,6 @@ export function SupervisionTab() {
             ))}</tbody>
           </table></div>
         ) : <Vide>Aucune inscription ces 8 dernières semaines.</Vide>}
-      </Bloc>
-
-      <Bloc titre="Dernière activité des comptes" aide="Les 200 comptes les plus récemment actifs. Le détail de leur navigation n'est pas enregistré.">
-        <div style={{ overflowX: 'auto' }}><table className="list">
-          <thead><tr><th>Compte</th><th>Organisation</th><th>Inscription</th><th>Dernière activité</th></tr></thead>
-          <tbody>{b.comptes.map((c) => (
-            <tr key={c.id}>
-              <td><div>{c.nom}</div><div className="small muted">{c.email}{c.confirme ? '' : ' (non confirmé)'}</div></td>
-              <td>{c.organisations ?? '—'}</td><td className="small">{fmtDate(c.inscrit_le)}</td>
-              <td className="small">{c.derniere_activite ? instant(c.derniere_activite) : '—'}</td>
-            </tr>
-          ))}</tbody>
-        </table></div>
       </Bloc>
     </div>
   );

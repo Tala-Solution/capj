@@ -6,7 +6,7 @@ import { ConnectorCard } from './Connector';
 import { Button, checked, Field, Form, useToast, val } from '../ui';
 
 export function ProfilePage() {
-  const { me, refresh } = useSession();
+  const { me, proprietaire, refresh } = useSession();
   const { toast } = useToast();
   if (!me) return null;
   return (
@@ -15,7 +15,7 @@ export function ProfilePage() {
         <h1>Mon profil</h1>
         <div className="card">
           <Form onSubmit={async (f) => {
-            await api('PATCH', '/api/me', { name: val(f, 'name'), theme: val(f, 'theme'), notif_assign: checked(f, 'notif_assign'), notif_daily: checked(f, 'notif_daily') });
+            await api('PATCH', '/api/me', { name: val(f, 'name'), theme: val(f, 'theme'), ...(proprietaire ? {} : { notif_assign: checked(f, 'notif_assign'), notif_daily: checked(f, 'notif_daily') }) });
             toast('Profil enregistré.');
             await refresh();
           }}>
@@ -27,13 +27,13 @@ export function ProfilePage() {
               </select>
             </Field>
             <Field label="Langue"><select disabled><option>Français</option></select></Field>
-            <h3>E-mails</h3>
+            {!proprietaire && <><h3>E-mails</h3>
             <label className="check field"><input type="checkbox" name="notif_assign" defaultChecked={me.notif_assign} />Quand un ticket m'est assigné</label>
-            <label className="check field"><input type="checkbox" name="notif_daily" defaultChecked={me.notif_daily} />Résumé quotidien de mes tickets ouverts</label>
+            <label className="check field"><input type="checkbox" name="notif_daily" defaultChecked={me.notif_daily} />Résumé quotidien de mes tickets ouverts</label></>}
             <Button type="submit" primary>Enregistrer</Button>
           </Form>
         </div>
-        <ConnectorCard />
+        {!proprietaire && <ConnectorCard />}
         <div className="card">
           <h2>Mot de passe</h2>
           <Form onSubmit={async (f) => {

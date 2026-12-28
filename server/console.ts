@@ -4,7 +4,7 @@
 import type { Db } from './db.ts';
 import * as D from './domain.ts';
 import { fail } from './http.ts';
-import type { PlanKey } from './types.ts';
+import type { Cycle, PlanKey } from './types.ts';
 
 export interface Reglages {
   alertes: string[];        // destinataires des alertes ; vide : les comptes propriétaires
@@ -59,6 +59,33 @@ export function createReglages({ db, now, defauts, validEmail }: ConsoleDeps) {
   const derniereModification = () => db.one<{ le: number; par: string | null }>(
     'SELECT r.modifie_le le, u.name par FROM reglages_console r LEFT JOIN users u ON u.id = r.modifie_par ORDER BY r.modifie_le DESC LIMIT 1');
   return { lire, lireOuDernier, modifier, derniereModification };
+}
+
+// ---------- Organisations et comptes ----------
+// Vue d'administration : des nombres et des dates, jamais le nom ni le contenu des projets et des tickets.
+const MAX_LIGNES = 500;
+export async function listeOrganisations(db: Db) {
+  const [lignes, total] = await Promise.all([
+    db.all<{ plan: PlanKey; billing_cycle: Cycle; sub_status: string }>(`SELECT o.id, o.name nom, o.plan, o.billing_cycle, o.sub_status, o.period_end echeance, o.cancel_at_period_end = 1 resilie, o.created_at creee_le,
+        (SELECT COUNT(*) FROM members m WHERE m.org_id = o.id) membres,
+        (SELECT COUNT(*) FROM projects p WHERE p.org_id = o.id AND p.deleted_at IS NULL) projets,
+        (SELECT COUNT(*) FROM tickets t JOIN projects p ON p.id = t.project_id WHERE t.org_id = o.id AND t.deleted_at IS NULL AND p.deleted_at IS NULL) tickets,
+        (SELECT string_agg(u.email, ', ' ORDER BY u.email) FROM members m JOIN users u ON u.id = m.user_id WHERE m.org_id = o.id AND m.role = 'admin') admins,
+        (SELECT (EXTRACT(EPOCH FROM MAX(m.last_access)) * 1000)::bigint FROM members m WHERE m.org_id = o.id) derniere_activite
+      FROM orgs o ORDER BY o.created_at DESC, o.id DESC LIMIT ${MAX_LIGNES}`),
+    db.one<{ n: number }>('SELECT COUNT(*) n FROM orgs'),
+  ]);
+  return { total: Number(total?.n ?? 0), organisations: lignes.map(({ plan, ...o }) => ({ ...o, offre: D.PLANS[plan].label, payante: D.isPaidPlan(plan) })) };
+}
+export async function listeComptes(db: Db) {
+  const [comptes, total] = await Promise.all([
+    db.all(`SELECT u.id, u.name nom, u.email, u.created_at inscrit_le, u.email_verified = 1 confirme,
+        COALESCE(u.derniere_activite, (SELECT (EXTRACT(EPOCH FROM MAX(m.last_access)) * 1000)::bigint FROM members m WHERE m.user_id = u.id)) derniere_activite,
+        (SELECT string_agg(o.name, ', ' ORDER BY o.name) FROM members m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = u.id) organisations
+      FROM users u ORDER BY 6 DESC NULLS LAST, u.id DESC LIMIT ${MAX_LIGNES}`),
+    db.one<{ n: number }>('SELECT COUNT(*) n FROM users'),
+  ]);
+  return { total: Number(total?.n ?? 0), comptes };
 }
 
 // ---------- État de la configuration (lecture seule) ----------

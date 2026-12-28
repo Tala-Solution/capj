@@ -1,11 +1,12 @@
-// Console propriétaire (/console), réservée aux comptes propriétaires de CapJ : supervision et réglages.
+// Console propriétaire (/console), réservée aux comptes propriétaires de CapJ : administration générale du SaaS.
+// Ces comptes ne voient que la console (App.tsx) : ni projets, ni menus de l'application cliente.
 // Données : server/supervision.ts et server/console.ts.
+import { useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { Layout } from '../Layout';
-import { Link } from '../router';
 import { Button, checked, Field, Form, Loading, Pastille, useLoad, useToast, val } from '../ui';
-import { fmtDateTime } from '../util';
-import { Bloc, SupervisionTab } from './Supervision';
+import { fmtDate, fmtDateTime } from '../util';
+import { Bloc, instant, nombre, SupervisionTab, Vide } from './Supervision';
 
 interface Vue {
   reglages: { alertes: string[]; mesure_ecrans: boolean; max_upload_mo: number };
@@ -14,22 +15,91 @@ interface Vue {
   offres: { nom: string; mensuel: number; annuel: number; membres: number | null; projets: number | null }[];
   etat: { nom: string; valeur: string; niveau: 'ok' | 'attention' | 'info' }[];
 }
-const ONGLETS = [['supervision', 'Supervision'], ['reglages', 'Réglages']] as const;
+export const ONGLETS = [['supervision', 'Supervision'], ['organisations', 'Organisations'], ['comptes', 'Comptes'], ['reglages', 'Réglages']] as const;
 export type OngletConsole = (typeof ONGLETS)[number][0];
+const CONTENUS = { supervision: SupervisionTab, organisations: OrganisationsTab, comptes: ComptesTab, reglages: ReglagesTab };
 
 export function ConsolePage({ onglet }: { onglet: OngletConsole }) {
+  const Contenu = CONTENUS[onglet];
   return (
-    <Layout active="console">
-      <Pastille>Propriétaire de CapJ</Pastille>
-      <h1>Console</h1>
-      <nav className="tabs" aria-label="Console">
-        {ONGLETS.map(([k, nom]) => <Link key={k} href={`/console/${k}`} className={onglet === k ? 'active' : ''} aria-current={onglet === k ? 'page' : undefined}>{nom}</Link>)}
-      </nav>
-      {onglet === 'supervision' ? <SupervisionTab /> : <ReglagesTab />}
+    <Layout active={onglet}>
+      <Pastille>Administration de CapJ</Pastille>
+      <h1>{ONGLETS.find(([k]) => k === onglet)![1]}</h1>
+      <Contenu />
     </Layout>
   );
 }
 
+// ---------- Listes ----------
+const contient = (q: string, ...textes: (string | null)[]): boolean => textes.some((t) => t?.toLowerCase().includes(q.trim().toLowerCase()));
+function Liste({ total, affiches, charges, q, setQ, quoi, children }: { total: number; affiches: number; charges: number; q: string; setQ: (q: string) => void; quoi: string; children: ReactNode }) {
+  return (
+    <section className="card s-bloc supervision">
+      <div className="row">
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Rechercher un nom ou un e-mail" aria-label="Rechercher" style={{ flex: '1 1 240px', maxWidth: 360 }} />
+        <span className="small muted" role="status">{q.trim() ? `${nombre(affiches)} sur ${nombre(total)}` : nombre(total)} {quoi}{total > charges && `, dont ${nombre(charges)} affichés ici`}</span>
+      </div>
+      {affiches ? <div style={{ overflowX: 'auto' }}>{children}</div> : <Vide>Aucun résultat.</Vide>}
+    </section>
+  );
+}
+
+interface Organisation {
+  id: number; nom: string; offre: string; payante: boolean; billing_cycle: string; sub_status: string; echeance: number | null; resilie: boolean; creee_le: string;
+  membres: number; projets: number; tickets: number; admins: string | null; derniere_activite: number | null;
+}
+function abonnement(o: Organisation): string {
+  if (o.sub_status === 'ended') return 'Terminé';
+  if (!o.payante || !o.echeance) return '';
+  return `${o.billing_cycle}, ${o.resilie ? 'fin' : 'renouvellement'} le ${fmtDate(new Date(o.echeance).toISOString())}`;
+}
+function OrganisationsTab() {
+  const [q, setQ] = useState('');
+  const { data: d, error } = useLoad(() => api<{ total: number; organisations: Organisation[] }>('GET', '/api/console/organisations'), []);
+  if (error) return <div className="error">{error.message}</div>;
+  if (!d) return <Loading />;
+  const vues = d.organisations.filter((o) => contient(q, o.nom, o.admins));
+  return (
+    <Liste total={d.total} affiches={vues.length} charges={d.organisations.length} q={q} setQ={setQ} quoi="organisations">
+      <table className="list">
+        <thead><tr><th>Organisation</th><th>Offre</th><th className="s-nombre">Membres</th><th className="s-nombre">Projets</th><th className="s-nombre">Tickets</th><th>Création</th><th>Dernière activité</th></tr></thead>
+        <tbody>{vues.map((o) => (
+          <tr key={o.id}>
+            <td><div>{o.nom}</div><div className="small muted">{o.admins ?? 'Aucun admin'}</div></td>
+            <td><span className={`pill${o.payante ? ' accent' : ''}`}>{o.offre}</span><div className="small muted">{abonnement(o)}</div></td>
+            <td className="s-nombre">{nombre(o.membres)}</td><td className="s-nombre">{nombre(o.projets)}</td><td className="s-nombre">{nombre(o.tickets)}</td>
+            <td className="small">{fmtDate(o.creee_le)}</td><td className="small">{o.derniere_activite ? instant(o.derniere_activite) : '—'}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </Liste>
+  );
+}
+
+interface Compte { id: number; nom: string; email: string; inscrit_le: string; confirme: boolean; derniere_activite: number | null; organisations: string | null }
+function ComptesTab() {
+  const [q, setQ] = useState('');
+  const { data: d, error } = useLoad(() => api<{ total: number; comptes: Compte[] }>('GET', '/api/console/comptes'), []);
+  if (error) return <div className="error">{error.message}</div>;
+  if (!d) return <Loading />;
+  const vus = d.comptes.filter((c) => contient(q, c.nom, c.email, c.organisations));
+  return (
+    <Liste total={d.total} affiches={vus.length} charges={d.comptes.length} q={q} setQ={setQ} quoi="comptes">
+      <table className="list">
+        <thead><tr><th>Compte</th><th>Organisation</th><th>Inscription</th><th>Dernière activité</th></tr></thead>
+        <tbody>{vus.map((c) => (
+          <tr key={c.id}>
+            <td><div>{c.nom} {!c.confirme && <span className="pill warn">E-mail non confirmé</span>}</div><div className="small muted">{c.email}</div></td>
+            <td>{c.organisations ?? '—'}</td><td className="small">{fmtDate(c.inscrit_le)}</td>
+            <td className="small">{c.derniere_activite ? instant(c.derniere_activite) : '—'}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </Liste>
+  );
+}
+
+// ---------- Réglages ----------
 const PASTILLES = { ok: ['accent', 'En place'], attention: ['warn', 'À vérifier'] } as const;
 const limite = (n: number | null): string => (n === null ? 'Illimité' : String(n));
 
