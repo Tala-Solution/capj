@@ -112,7 +112,7 @@ Les pages publiques (accueil, produit, tarifs, guides et outils gratuits, pages 
 Écran **Supervision** (`/supervision`), développé dans CapJ, sans service externe : usage, entonnoir de l'inscription à l'offre payante, retour des utilisateurs, dernière activité des comptes, erreurs regroupées et alertes par e-mail.
 
 - **Accès et alertes** : comptes CapJ listés dans `SUPERVISION_EMAILS` (séparés par des virgules), avec une adresse confirmée. En production, c'est une variable de l'environnement GitHub `prod`. Vide : personne ne voit l'écran et aucune alerte ne part.
-- **Écrans consultés** : `web/src/mesure.ts` envoie un signal à chaque écran ouvert et `server/supervision.ts` incrémente un total du jour, sans cookie, identifiant ni adresse IP. À activer avec `MESURE_ECRANS` dans `server/reglages.ts` ; les pages légales suivent ce réglage.
+- **Écrans consultés** : `web/src/mesure.ts` envoie un signal à chaque écran ouvert et `server/supervision.ts` incrémente un total du jour, sans cookie, identifiant ni adresse IP. Activée ; se coupe avec `MESURE_ECRANS` dans `server/reglages.ts` ; les pages légales suivent ce réglage.
 - **Actions clés** : comptées par le serveur (liste `ACTIONS`), y compris depuis Claude et ChatGPT.
 - **Erreurs** : erreurs 500, tâches planifiées, connecteur, arrêts imprévus et erreurs du navigateur, sans lien avec un compte. Conservées 90 jours ; statistiques : 25 mois.
 - **Limite** : si le serveur est arrêté, aucune alerte ne part. Un contrôle externe de `/api/health` reste nécessaire.

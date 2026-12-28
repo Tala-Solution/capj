@@ -91,7 +91,7 @@ export const PAGES: PagePublique[] = [
     resume: 'pourquoi CapJ part de la date de livraison, qui l\'édite et comment nous joindre.',
   },
   {
-    path: '/mentions-legales', nom: 'Mentions légales', groupe: 'legal', maj: '2026-12-03',
+    path: '/mentions-legales', nom: 'Mentions légales', groupe: 'legal', maj: '2026-12-28',
     title: 'Mentions légales | CapJ', description: 'Éditeur, hébergeur et propriété intellectuelle de CapJ, application de gestion de projet éditée par la SAS TALA.',
     resume: 'éditeur et hébergeur.',
   },
