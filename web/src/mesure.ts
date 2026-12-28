@@ -24,6 +24,7 @@ export function opposer(oui: boolean): void {
 // ---------- Écrans ----------
 let chemin: string | null = null;
 let premier = true;
+let etape = 0; // rang de l'écran dans la visite, gardé en mémoire seulement ; 0 : inconnu (page rechargée)
 let visibleDepuis: number | null = null;
 
 // Temps pendant lequel l'écran était visible, envoyé quand on le quitte ou qu'on passe à un autre onglet.
@@ -33,13 +34,15 @@ function envoyerDuree(): void {
   visibleDepuis = null;
   if (secondes > 0 && !oppose()) envoyer('/api/mesure', { chemin, secondes });
 }
-// Arrivée sur le site : d'où vient le visiteur. Un rechargement ou un lien interne n'est pas une arrivée.
-function arrivee(): { entree: true; source: string } | null {
+// Premier écran d'une page chargée : arrivée sur le site et sa provenance, ou suite de la visite dans une nouvelle page.
+// Un rechargement n'est ni l'un ni l'autre.
+function arrivee(): { entree: true; source: string } | { precedent: string } | null {
   const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
   if (nav?.type === 'reload') return null;
-  let site = '';
-  try { site = new URL(document.referrer).hostname; } catch { /* accès direct */ }
-  if (site === location.hostname) return null;
+  let site = '', precedent = '';
+  try { ({ hostname: site, pathname: precedent } = new URL(document.referrer)); } catch { /* accès direct */ }
+  if (site === location.hostname) return { precedent };
+  etape = 1;
   return { entree: true, source: new URLSearchParams(location.search).get('utm_source') || site };
 }
 export function ecranOuvert(pathname: string): void {
@@ -51,9 +54,12 @@ export function ecranOuvert(pathname: string): void {
     });
   }
   envoyerDuree();
+  const precedent = chemin;
   chemin = pathname;
   visibleDepuis = document.visibilityState === 'visible' ? performance.now() : null;
-  if (!oppose()) envoyer('/api/mesure', { chemin, ...(premier ? arrivee() : null) });
+  if (precedent !== null && etape) etape += 1;
+  const suite = precedent === null ? arrivee() : { precedent, etape };
+  if (!oppose()) envoyer('/api/mesure', { chemin, ...suite });
   premier = false;
 }
 

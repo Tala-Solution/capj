@@ -27,6 +27,8 @@ const GARDE_USAGE_JOURS = 760;         // 25 mois
 const GARDE_ERREURS_JOURS = 90;        // après leur dernière apparition
 const MAX_ERREURS = 1000;              // erreurs différentes gardées
 const MAX_SOURCES_PAR_JOUR = 200;
+const ETAPES = 5;                     // écrans successifs affichés dans le parcours
+const MAX_ETAPE = 50;                  // les écrans suivants sont comptés au même rang
 const RAPPEL_MS = JOUR;                // une erreur qui continue est rappelée une fois par jour
 const MAX_ALERTES_PAR_HEURE = 10;
 
@@ -144,12 +146,24 @@ export function createSupervision({ db, now, emails, reglages, baseUrl, mesureEc
     if (ECRANS_APP.test(chemin)) return chemin;
     return /^\/[a-z0-9-]+$/.test(chemin) && estPagePublique(chemin) ? chemin : null;
   }
+  // Un écran de plus dans une visite : « Accueil → Tarifs, 2e écran ». Rien ne relie deux passages entre eux.
+  async function passage(corps: Record<string, unknown>, connecte: boolean, jour: string): Promise<void> {
+    const arrivee = corps.entree === true;
+    if (!arrivee && typeof corps.precedent !== 'string') return; // page rechargée : déjà comptée
+    const rang = Math.floor(Number(corps.etape));
+    const etape = arrivee ? 1 : rang >= 2 ? Math.min(rang, MAX_ETAPE) : 0;
+    const de = arrivee ? '' : ecranDe(String(corps.precedent), connecte) ?? 'autre';
+    const vers = ecranDe(String(corps.chemin ?? ''), connecte) ?? 'autre';
+    await run('INSERT INTO usage_passages (jour, etape, de, vers, n) VALUES (?,?,?,?,1) ON CONFLICT (jour, etape, de, vers) DO UPDATE SET n = usage_passages.n + 1', jour, etape, de, vers);
+  }
   const placeEcran = limite(1200, now);
   async function ecran(corps: Record<string, unknown>, user: UserRow | null, agent: string): Promise<void> {
     if (!mesureEcrans || ROBOT.test(agent) || autorise(user) || !placeEcran() || !(await reglages()).mesure_ecrans) return;
+    const jour = jourDe();
+    if (corps.secondes === undefined) await passage(corps, !!user, jour);
     const nom = ecranDe(String(corps.chemin ?? ''), !!user);
     if (!nom) return;
-    const jour = jourDe(), appareil = appareilDe(agent), connecte = user ? 1 : 0;
+    const appareil = appareilDe(agent), connecte = user ? 1 : 0;
     const secondes = Math.min(1800, Math.max(0, Math.round(Number(corps.secondes) || 0)));
     const vue = corps.secondes === undefined ? 1 : 0;
     await run(`INSERT INTO usage_ecrans (jour, ecran, connecte, appareil, vues, secondes) VALUES (?,?,?,?,?,?)
@@ -187,7 +201,7 @@ export function createSupervision({ db, now, emails, reglages, baseUrl, mesureEc
   async function bilan(jours: number) {
     const fin = jourDe(), debut = addDays(fin, 1 - jours);
     const semaine = lundi(fin), premiereCohorte = addDays(semaine, -7 * 7);
-    const [ecrans, vues, visites, sources, appareils, actions, entonnoir, inscrits, retour, debutRetour, erreurs, totaux] = await Promise.all([
+    const [ecrans, vues, visites, sources, appareils, actions, entonnoir, inscrits, retour, debutRetour, erreurs, totaux, parcours, arrets, debutParcours] = await Promise.all([
       all('SELECT ecran, SUM(vues) vues, SUM(secondes) secondes FROM usage_ecrans WHERE jour >= ? GROUP BY ecran HAVING SUM(vues) > 0 ORDER BY 2 DESC', debut),
       all<{ jour: string; n: number }>('SELECT jour, SUM(vues) n FROM usage_ecrans WHERE jour >= ? GROUP BY jour', debut),
       one<{ n: number }>('SELECT COALESCE(SUM(n), 0) n FROM usage_visites WHERE jour >= ?', debut),
@@ -211,15 +225,25 @@ export function createSupervision({ db, now, emails, reglages, baseUrl, mesureEc
       all('SELECT id, source, type, message, pile, origine, n, premiere, derniere FROM erreurs WHERE resolue_le IS NULL ORDER BY derniere DESC LIMIT 100'),
       one(`SELECT (SELECT COUNT(*) FROM users u WHERE ${HORS_EQUIPE}) comptes, (SELECT COUNT(*) FROM users u WHERE ${HORS_EQUIPE} AND u.derniere_activite >= ?) actifs,
         (SELECT COUNT(*) FROM erreurs WHERE resolue_le IS NULL) erreurs`, equipe, equipe, now() - 7 * JOUR),
+      // Une étape de plus que l'affichage : elle dit combien de visites continuent après la dernière colonne.
+      all('SELECT etape, de, vers, SUM(n) n FROM usage_passages WHERE jour >= ? AND etape BETWEEN 1 AND ? GROUP BY etape, de, vers ORDER BY 4 DESC', debut, ETAPES + 1),
+      // Arrêts sur un écran = fois où l'on y est entré, moins fois où l'on est passé à un autre.
+      all<{ ecran: string; entrees: number; arrets: number }>(`SELECT ecran, SUM(entrees) entrees, GREATEST(0, SUM(entrees) - SUM(suites)) arrets FROM (
+          SELECT vers ecran, n entrees, 0 suites FROM usage_passages WHERE jour >= ? UNION ALL SELECT de, 0, n FROM usage_passages WHERE jour >= ? AND de <> '') p
+        GROUP BY ecran HAVING SUM(entrees) > 0`, debut, debut),
+      one<{ j: string | null }>('SELECT MIN(jour) j FROM usage_passages'),
     ]);
+    const arretDe = new Map(arrets.map((a) => [a.ecran, a]));
     const parJour = new Map(vues.map((v) => [v.jour, Number(v.n)]));
     const depuis = debutRetour?.s ?? semaine;
     const mesure = mesureEcrans && (await reglages()).mesure_ecrans;
     return {
       jours, mesure_ecrans: mesure, alertes: await destinataires(),
-      totaux: { ...totaux, vues: vues.reduce((s, v) => s + Number(v.n), 0), visites: Number(visites?.n ?? 0) },
+      totaux: { ...totaux, vues: vues.reduce((s, v) => s + Number(v.n), 0), secondes: ecrans.reduce((s, e) => s + Number(e.secondes), 0), visites: Number(visites?.n ?? 0) },
       par_jour: Array.from({ length: jours }, (_, i) => { const jour = addDays(debut, i); return { jour, n: parJour.get(jour) ?? 0 }; }),
-      ecrans, sources, appareils, actions, erreurs,
+      ecrans: ecrans.map((e) => ({ ...e, entrees: Number(arretDe.get(e.ecran)?.entrees ?? 0), arrets: Number(arretDe.get(e.ecran)?.arrets ?? 0) })),
+      parcours: { etapes: ETAPES, depuis: debutParcours?.j ?? null, passages: parcours },
+      sources, appareils, actions, erreurs,
       entonnoir: [['Compte créé', 'comptes'], ['E-mail confirmé', 'confirmes'], ['Dans une organisation', 'orgs'], ['Avec un projet', 'projets'], ['Avec un ticket', 'tickets'], ['Offre payante', 'offres']]
         .map(([nom, cle]) => ({ nom, n: Number(entonnoir?.[cle] ?? 0) })),
       // null : semaine à venir, ou antérieure au début de la mesure.
@@ -236,7 +260,7 @@ export function createSupervision({ db, now, emails, reglages, baseUrl, mesureEc
   const regler = async (id: number): Promise<boolean> => (await run('UPDATE erreurs SET resolue_le = ?, alerte_le = NULL WHERE id = ?', now(), id)).changes > 0;
   async function purger(): Promise<void> {
     const limiteJour = addDays(jourDe(), -GARDE_USAGE_JOURS);
-    for (const t of ['usage_ecrans', 'usage_visites', 'usage_actions']) await run(`DELETE FROM ${t} WHERE jour < ?`, limiteJour);
+    for (const t of ['usage_ecrans', 'usage_visites', 'usage_passages', 'usage_actions']) await run(`DELETE FROM ${t} WHERE jour < ?`, limiteJour);
     await run('DELETE FROM usage_retour WHERE semaine < ?', limiteJour);
     await run('DELETE FROM erreurs WHERE derniere < ?', now() - GARDE_ERREURS_JOURS * JOUR);
   }

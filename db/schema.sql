@@ -337,6 +337,15 @@ CREATE TABLE IF NOT EXISTS usage_visites (
   n INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (jour, source)
 );
+-- Parcours : passages d'un écran au suivant, par rang dans la visite. Des paires isolées : une visite n'est jamais reliée.
+CREATE TABLE IF NOT EXISTS usage_passages (
+  jour DATE NOT NULL,
+  etape INTEGER NOT NULL,                        -- rang de l'écran « vers » : 1 = arrivée ; 0 = rang inconnu (page rechargée)
+  de TEXT NOT NULL,                              -- '' à l'arrivée ; 'autre' : adresse inconnue
+  vers TEXT NOT NULL,
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (jour, etape, de, vers)
+);
 CREATE TABLE IF NOT EXISTS usage_actions (
   jour DATE NOT NULL,
   action TEXT NOT NULL,

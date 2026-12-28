@@ -988,3 +988,16 @@ button.icon.supprimer:hover { background: var(--danger-soft); border-color: var(
 .s-suivi li > b { min-width: 2ch; font-size: 1.25rem; text-align: right; }
 .s-suivi li > span { min-width: 0; overflow-wrap: anywhere; } .s-suivi li > span > .small { display: block; }
 .s-recents li { justify-content: space-between; } .s-recents li > .small { white-space: nowrap; }
+
+/* Parcours des visites (Parcours.tsx) */
+.parcours { --p-site: #5B3FE0; --p-saas: #0E8FA8; --p-arret: #8A96A8; }
+[data-theme="sombre"] .parcours { --p-site: #9585F5; --p-saas: #1FA3BD; --p-arret: #6B7F96; }
+@media (prefers-color-scheme: dark) { [data-theme="auto"] .parcours { --p-site: #9585F5; --p-saas: #1FA3BD; --p-arret: #6B7F96; } }
+.p-site { fill: var(--p-site); background: var(--p-site); } .p-saas { fill: var(--p-saas); background: var(--p-saas); }
+.p-arret, .p-autre { fill: var(--p-arret); background: var(--p-arret); }
+.p-legende { gap: 18px; margin: 6px 0 14px; } .p-legende i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; }
+.p-cadre { overflow-x: auto; } .p-cadre svg { display: block; width: 100%; min-width: 900px; height: auto; }
+.p-cadre text { fill: var(--text); font-size: 13px; font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
+.p-cadre .p-detail, .p-cadre .p-rang { fill: var(--muted); font-size: 12px; font-weight: 500; }
+.p-ruban { opacity: .22; transition: opacity .15s; } .p-ruban:is(:hover, :focus-visible) { opacity: .5; } .p-ruban.p-efface { opacity: .06; }
+.p-cadre :focus { outline: none; } .p-noeud:focus-visible text { text-decoration: underline; }

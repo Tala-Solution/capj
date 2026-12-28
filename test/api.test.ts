@@ -931,7 +931,7 @@ test('Supervision : accès réservé, compteurs anonymes, entonnoir, retour, err
     await db.run("UPDATE users SET email_verified = 0 WHERE email = 'equipe@capj.test'");
     assert.equal((await equipe.call('GET', '/api/supervision')).status, 404, 'adresse non confirmée');
     await db.run("UPDATE users SET email_verified = 1 WHERE email = 'equipe@capj.test'");
-    for (const t of ['usage_ecrans', 'usage_visites', 'usage_actions', 'usage_retour', 'erreurs']) await db.run(`DELETE FROM ${t}`);
+    for (const t of ['usage_ecrans', 'usage_visites', 'usage_passages', 'usage_actions', 'usage_retour', 'erreurs']) await db.run(`DELETE FROM ${t}`);
 
     // Écrans : adresse généralisée ; équipe, robots et adresses inconnues non comptés.
     const mobile = { 'user-agent': 'Mozilla/5.0 (iPhone) Mobile' };
@@ -946,6 +946,20 @@ test('Supervision : accès réservé, compteurs anonymes, entonnoir, retour, err
       { ecran: '/projets/:id/pilotage', connecte: 1, appareil: 'ordinateur', vues: 1, secondes: 0 },
       { ecran: '/tarifs', connecte: 0, appareil: 'mobile', vues: 1, secondes: 40 },
     ]);
+
+    // Parcours : paires d'écrans par rang ; adresses généralisées ; un rechargement (ni arrivée ni précédent) n'ajoute rien.
+    await visiteur.call('POST', '/api/mesure', { chemin: '/connexion', precedent: '/tarifs', etape: 2 }, mobile);
+    await cliente.call('POST', '/api/mesure', { chemin: '/projets/9/pilotage', precedent: '/', etape: 0 });
+    await visiteur.call('POST', '/api/mesure', { chemin: '/secret-marie', precedent: '/connexion', etape: 3 }, mobile);
+    assert.deepEqual((await db.all('SELECT etape, de, vers, n FROM usage_passages ORDER BY etape, de')).map((l) => ({ ...l })), [
+      { etape: 0, de: '/projets', vers: '/projets/:id/pilotage', n: 1 },
+      { etape: 1, de: '', vers: '/tarifs', n: 1 },
+      { etape: 2, de: '/tarifs', vers: '/connexion', n: 1 },
+      { etape: 3, de: '/connexion', vers: 'autre', n: 1 },
+    ]);
+    const parcours = (await equipe.call('GET', '/api/supervision?jours=7')).data;
+    assert.equal(parcours.parcours.passages.length, 3, 'rang inconnu absent du graphique');
+    assert.deepEqual(Object.fromEntries(parcours.ecrans.map((e: Json) => [e.ecran, [e.entrees, e.arrets]])), { '/tarifs': [1, 0], '/connexion': [1, 0], '/projets/:id/pilotage': [1, 1] });
 
     // Actions et entonnoir.
     const projet = (await cliente.call('POST', '/api/projects', { name: 'P', start_date: D.todayIso(), target_date: D.addDays(D.todayIso(), 30) })).data.id;

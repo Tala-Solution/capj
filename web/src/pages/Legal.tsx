@@ -191,7 +191,7 @@ export function Confidentialite() {
         <li><b>Contenus :</b> projets, tickets, descriptions, commentaires, décisions, pièces jointes, historique des modifications.</li>
         <li><b>Données techniques :</b> date de dernière activité de votre compte, et les journaux nécessaires à la sécurité et au bon fonctionnement du service.</li>
         <li><b>Erreurs :</b> quand CapJ rencontre une erreur, son message (sans les valeurs saisies ni les adresses e-mail que nous savons reconnaître), l'écran ou la fonction concernés et la date, sans lien avec votre compte.</li>
-        <li><b>Statistiques d'usage :</b> des totaux par jour ou par semaine, sans lien avec votre compte : nombre de projets ou de tickets créés, nombre de comptes revenus{MESURE_ECRANS && <>, écrans consultés, temps passé, type d'appareil et site de provenance</>}. Le détail de votre navigation n'est pas enregistré.</li>
+        <li><b>Statistiques d'usage :</b> des totaux par jour ou par semaine, sans lien avec votre compte : nombre de projets ou de tickets créés, nombre de comptes revenus{MESURE_ECRANS && <>, écrans consultés, passages d'un écran à l'autre, temps passé, type d'appareil et site de provenance</>}. Le détail de votre navigation n'est pas enregistré.</li>
       </ul>
       <p>Les numéros de carte bancaire sont saisis directement sur la page de paiement de Stripe, notre prestataire de paiement : CapJ ne les voit ni ne les conserve.</p>
       <h2>Finalités et bases légales</h2>
@@ -224,7 +224,7 @@ export function Confidentialite() {
       {MESURE_ECRANS ? (
         <>
           <p>CapJ dépose un seul cookie, strictement nécessaire : le cookie de session qui vous garde connecté. Il n'y a ni traceur publicitaire, ni service externe (les polices de caractères sont hébergées par CapJ).</p>
-          <p>La fréquentation est mesurée par CapJ lui-même : à chaque écran ouvert, votre navigateur envoie l'adresse de cet écran, sans nom ni contenu de projet, et votre site de provenance à votre arrivée. Le serveur ajoute 1 à un total du jour. Aucun cookie ni identifiant n'est utilisé, et votre adresse IP n'est pas enregistrée dans ces statistiques.</p>
+          <p>La fréquentation est mesurée par CapJ lui-même : à chaque écran ouvert, votre navigateur envoie l'adresse de cet écran et celle de l'écran précédent, sans nom ni contenu de projet, son rang dans la visite et, à votre arrivée, votre site de provenance. Le serveur ajoute 1 à des totaux du jour, par exemple « passages de l'accueil aux tarifs », sans relier ces passages entre eux. Aucun cookie ni identifiant n'est utilisé, et votre adresse IP n'est pas enregistrée dans ces statistiques.</p>
           <Opposition />
         </>
       ) : (
