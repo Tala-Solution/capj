@@ -7,6 +7,7 @@ import { Layout } from '../Layout';
 import { Button, checked, Field, Form, Loading, Pastille, useLoad, useToast, val } from '../ui';
 import { fmtDate, fmtDateTime } from '../util';
 import { Bloc, instant, nombre, SupervisionTab, Vide } from './Supervision';
+import { VueEnsembleTab } from './VueEnsemble';
 
 interface Vue {
   reglages: { alertes: string[]; mesure_ecrans: boolean; max_upload_mo: number };
@@ -15,9 +16,9 @@ interface Vue {
   offres: { nom: string; mensuel: number; annuel: number; membres: number | null; projets: number | null }[];
   etat: { nom: string; valeur: string; niveau: 'ok' | 'attention' | 'info' }[];
 }
-export const ONGLETS = [['supervision', 'Supervision'], ['organisations', 'Organisations'], ['comptes', 'Comptes'], ['reglages', 'Réglages']] as const;
+export const ONGLETS = [['vue', 'Vue d\'ensemble'], ['organisations', 'Organisations'], ['comptes', 'Comptes'], ['supervision', 'Supervision'], ['reglages', 'Réglages']] as const;
 export type OngletConsole = (typeof ONGLETS)[number][0];
-const CONTENUS = { supervision: SupervisionTab, organisations: OrganisationsTab, comptes: ComptesTab, reglages: ReglagesTab };
+const CONTENUS = { vue: VueEnsembleTab, supervision: SupervisionTab, organisations: OrganisationsTab, comptes: ComptesTab, reglages: ReglagesTab };
 
 export function ConsolePage({ onglet }: { onglet: OngletConsole }) {
   const Contenu = CONTENUS[onglet];

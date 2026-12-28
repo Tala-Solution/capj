@@ -44,7 +44,7 @@ export const Bloc = ({ titre, aide, children }: { titre: string; aide?: string; 
 export const Vide = ({ children }: { children: ReactNode }) => <p className="muted">{children}</p>;
 
 // Écrans vus par jour : une seule série, la valeur du jour survolé (ou atteint au clavier) s'affiche au-dessus.
-function Barres({ jours }: { jours: Bilan['par_jour'] }) {
+export function Barres({ jours }: { jours: Bilan['par_jour'] }) {
   const [actif, setActif] = useState<number | null>(null);
   const max = Math.max(1, ...jours.map((j) => j.n));
   const vu = actif === null ? null : jours[actif];
@@ -64,7 +64,7 @@ function Barres({ jours }: { jours: Bilan['par_jour'] }) {
 }
 
 // Liste classée avec une barre de proportion.
-function Classement({ lignes, max, droite }: { lignes: Total[]; max?: number; droite?: (l: Total, i: number) => string }) {
+export function Classement({ lignes, max, droite }: { lignes: Total[]; max?: number; droite?: (l: Total, i: number) => string }) {
   const haut = max ?? Math.max(1, ...lignes.map((l) => l.n));
   return (
     <ul className="s-classement">

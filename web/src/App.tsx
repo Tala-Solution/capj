@@ -95,7 +95,7 @@ export function App({ prepare = false }: { prepare?: boolean }) {
   if (!me && path !== '/' && !PUBLIC.includes(path)) redirect = `/connexion?suite=${encodeURIComponent(path + location.search)}`;
   else if (me && ['/connexion', '/inscription'].includes(path)) redirect = '/';
   // Compte propriétaire de CapJ : la console et son profil, rien de l'application cliente.
-  else if (proprietaire) redirect = ongletConsole || path === '/profil' || path.startsWith('/dev') ? null : '/console/supervision';
+  else if (proprietaire) redirect = ongletConsole || path === '/profil' || path.startsWith('/dev') ? null : '/console/vue';
   else if (me && !org && !['/bienvenue', '/invitation', '/profil', '/autoriser'].includes(path) && !path.startsWith('/dev')) redirect = '/bienvenue';
   if (redirect) {
     // On ne redirige qu'avec une session à jour (sinon : attente de la relecture en cours).

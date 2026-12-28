@@ -979,3 +979,12 @@ button.icon.supprimer:hover { background: var(--danger-soft); border-color: var(
 .s-erreurs details { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .s-erreurs summary { cursor: pointer; } .s-erreurs summary span { display: block; margin-top: 2px; }
 .s-erreurs pre { margin: 8px 0 0; padding: 12px; overflow-x: auto; font-size: .8125rem; background: var(--surface-2); border-radius: 10px; }
+/* Console : vue d'ensemble */
+.s-trois { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 760px) { .s-trois { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.s-suivi { list-style: none; margin: 0; padding: 0; }
+.s-suivi li { display: flex; gap: 14px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--border-soft); }
+.s-suivi li:last-child { border-bottom: 0; }
+.s-suivi li > b { min-width: 2ch; font-size: 1.25rem; text-align: right; }
+.s-suivi li > span { min-width: 0; overflow-wrap: anywhere; } .s-suivi li > span > .small { display: block; }
+.s-recents li { justify-content: space-between; } .s-recents li > .small { white-space: nowrap; }

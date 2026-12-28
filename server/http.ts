@@ -109,7 +109,7 @@ const MIME: Record<string, string> = {
 };
 
 // Écrans de l'application (voir web/src/App.tsx) : servis par la même page vide, que l'interface remplit.
-const ECRANS = /^\/(connexion|inscription|mot-de-passe-oublie|reinitialiser|invitation|autoriser|bienvenue|equipe|abonnement|profil|corbeille|console(\/(supervision|organisations|comptes|reglages))?|dev\/mails|projets\/\d+(\/\w+)?)$/;
+const ECRANS = /^\/(connexion|inscription|mot-de-passe-oublie|reinitialiser|invitation|autoriser|bienvenue|equipe|abonnement|profil|corbeille|console(\/(vue|supervision|organisations|comptes|reglages))?|dev\/mails|projets\/\d+(\/\w+)?)$/;
 
 // Page publique préparée à la compilation (scripts/prerender.ts).
 const fichierPublic = (root: string, pathname: string): string => path.join(root, 'pages', pathname === '/' ? 'index.html' : `${pathname.slice(1)}.html`);

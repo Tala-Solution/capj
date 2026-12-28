@@ -15,6 +15,7 @@ import { createFileStore, sniffImage } from './storage.ts';
 import { setupOAuth } from './oauth.ts';
 import { createMcp } from './mcp.ts';
 import { MESURE_ECRANS } from './reglages.ts';
+import { vueEnsemble } from './vue.ts';
 import { createSupervision } from './supervision.ts';
 import { createReglages, etatConfiguration, grilleOffres, listeComptes, listeOrganisations, MAX_UPLOAD_MO } from './console.ts';
 import type {
@@ -1694,6 +1695,11 @@ export function createApp(opts: AppOptions = {}) {
       baseUrl, paiement, cleStripe: process.env.STRIPE_SECRET_KEY ?? '', secretWebhook: stripeWebhookSecret,
       expediteur: mailer?.from ?? null, raisonSansMail: mailer ? null : mailerDisabledReason(),
     }),
+  });
+  router.add('GET', '/api/console/vue', async (ctx) => {
+    requireProprietaire(ctx);
+    const jours = Number(ctx.query.get('jours'));
+    return vueEnsemble({ db, now: now(), equipe: supervision.proprietaires }, [7, 30, 90].includes(jours) ? jours : 30);
   });
   router.add('GET', '/api/console/organisations', async (ctx) => { requireProprietaire(ctx); return listeOrganisations(db); });
   router.add('GET', '/api/console/comptes', async (ctx) => { requireProprietaire(ctx); return listeComptes(db); });

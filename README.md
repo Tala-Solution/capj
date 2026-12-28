@@ -111,7 +111,7 @@ Les pages publiques (accueil, produit, tarifs, guides et outils gratuits, pages 
 
 Espace **Console** (`/console`), réservé aux comptes propriétaires de CapJ (`SUPERVISION_EMAILS`, adresse confirmée), à ne pas confondre avec les admins des organisations clientes. Un compte propriétaire n'ouvre que la console et son profil : ni projets, ni menus de l'application cliente. S'il est membre d'une organisation, rien n'est supprimé, un bandeau le signale. Pour utiliser CapJ, prendre un autre compte.
 
-- **Onglets** : Supervision, Organisations (offre, membres, volumes), Comptes, Réglages. Les noms et contenus des projets n'y figurent pas.
+- **Onglets** : Vue d'ensemble (accueil, `server/vue.ts` : croissance, activité, revenu, points à suivre), Organisations (offre, membres, volumes), Comptes, Supervision, Réglages. Les noms et contenus des projets n'y figurent pas.
 
 - **Modifiables dans la console**, appliqués tout de suite (table `reglages_console`, `server/console.ts`) : destinataires des alertes, taille maximale des pièces jointes (`MAX_UPLOAD_MB` donne la valeur par défaut), mesure des écrans.
 - **En lecture seule** : accès à la console, mode de paiement, clés, e-mails et offres. Ils se changent dans l'environnement GitHub `prod` ou dans le code. Les clés et mots de passe ne sont jamais renvoyés, seulement leur présence.
@@ -139,6 +139,7 @@ server/mcp.ts      connecteur MCP (Claude, ChatGPT) : outils de gestion des tick
 server/oauth.ts    autorisation OAuth du connecteur (jetons, connexions)
 server/supervision.ts  usage, activité, erreurs et alertes ; reglages.ts : réglages partagés avec l'interface
 server/console.ts  réglages de la console propriétaire et état de la configuration
+server/vue.ts      vue d'ensemble de la console propriétaire
 server/http.ts     routeur, cookies, en-têtes de sécurité, fichiers statiques
 server/mailer.ts   envoi des e-mails (SMTP)
 server/types.ts    types des tables et du contexte d'une requête
